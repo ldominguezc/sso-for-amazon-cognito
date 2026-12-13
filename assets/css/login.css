@@ -1,0 +1,18 @@
+/* SSO for Amazon Cognito – login page */
+.ssoac-login-wrap {
+	clear: both;
+	padding-top: 16px;
+	text-align: center;
+}
+
+.ssoac-or {
+	margin: 0 0 12px;
+	color: #646970;
+}
+
+.login .ssoac-login-button.button {
+	display: block;
+	width: 100%;
+	float: none;
+	text-align: center;
+}

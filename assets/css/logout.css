@@ -1,0 +1,53 @@
+/* SSO for Amazon Cognito – logout interstitial */
+* { box-sizing: border-box; }
+
+body {
+	align-items: center;
+	background: #f0f0f1;
+	color: #50575e;
+	display: flex;
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+	justify-content: center;
+	margin: 0;
+	min-height: 100vh;
+}
+
+.ssoac-logout {
+	background: #fff;
+	border-radius: 8px;
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.13);
+	max-width: 400px;
+	padding: 50px 40px;
+	text-align: center;
+	width: 90%;
+}
+
+.ssoac-logout h1 {
+	color: #1d2327;
+	font-size: 24px;
+	font-weight: 400;
+	margin: 0 0 10px;
+}
+
+.ssoac-logout p {
+	font-size: 14px;
+	line-height: 1.5;
+}
+
+.ssoac-spinner {
+	animation: ssoac-spin 1s linear infinite;
+	border: 4px solid #f3f3f3;
+	border-radius: 50%;
+	border-top-color: #2271b1;
+	height: 50px;
+	margin: 0 auto 30px;
+	width: 50px;
+}
+
+@keyframes ssoac-spin {
+	to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ssoac-spinner { animation: none; }
+}

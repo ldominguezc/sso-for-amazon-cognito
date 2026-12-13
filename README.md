@@ -1,158 +1,93 @@
-# bsmartech-cognito-wp-plugin
+# SSO for Amazon Cognito
 
+A WordPress plugin to log in with an **Amazon Cognito** user pool (Hosted UI, OAuth 2.0 / OpenID Connect) and turn **Cognito groups into WordPress roles**.
 
-Cognito Authentication is a WordPress plugin that enables secure login using AWS Cognito, providing OAuth2/OpenID Connect authentication, automatic user creation, and dynamic role mapping based on Cognito groups.
+- Authorization code flow with **PKCE** and a cookie-bound `state`
+- ID token checks: audience, issuer, token use, expiry
+- Creates users on first login, or links existing users by **verified** email
+- Cognito group → WordPress role, with optional automatic role creation
+- Optional **Cognito-only** login page, with an emergency switch
+- Logs the user out of the Hosted UI too
+- Translation ready, no dependencies, PHP 7.4+, WordPress 5.8+
 
-This plugin is ideal for websites that want to replace or enhance the native WordPress login system with AWS Cognito’s secure Hosted UI.
+> Not affiliated with or endorsed by Amazon Web Services.
 
-✨ Features
+## Install
 
-🔐 OAuth 2.0 / OpenID Connect login using AWS Cognito Hosted UI
+**From WordPress.org** (once it's approved): Plugins → Add New → search "SSO for Amazon Cognito".
 
-👤 Automatic WordPress user creation on first login
+**From GitHub:** download the [latest release](https://github.com/ldominguezc/sso-for-amazon-cognito/releases) zip, or:
 
-🔄 Role auto-assignment based on Cognito groups
+```bash
+cd wp-content/plugins
+git clone https://github.com/ldominguezc/sso-for-amazon-cognito.git
+```
 
-🎨 Customizable login UI texts and labels
+Then activate it and open **Settings → Amazon Cognito SSO**.
 
-📴 Optional removal of the native WordPress login form
+## Set up Amazon Cognito
 
-🔍 Support for multiple OAuth scopes (configurable)
+1. In the AWS console, open **Amazon Cognito → User pools** and pick (or create) a pool. It needs a domain (Cognito domain or custom domain).
+2. In **App clients**, create or open a confidential app client.
+3. In its login pages settings:
+   - **Allowed callback URL:** `https://your-site.com/?ssoac=callback` (the settings page shows the exact URL)
+   - **Allowed sign-out URL:** `https://your-site.com/`
+   - **OAuth grant type:** Authorization code grant
+   - **OpenID Connect scopes:** `openid`, `email`, `profile`
+4. In WordPress, fill in the domain, client ID, client secret, region and user pool ID, tick **Enable** and save.
+5. Log out and test the button before turning on **Cognito only**.
 
-🔧 Dedicated admin settings page
+## How roles work
 
-🪪 Automatic sync of user email and profile attributes
+On every login the user's roles are replaced by the WordPress roles whose slug matches their Cognito groups:
 
-🚫 Graceful error handling with clear messages
+| Cognito group | WordPress role |
+|---|---|
+| `editor` | `editor` (core role) |
+| `Premium Users` | `premium_users` (created with Subscriber capabilities if missing) |
+| *(none)* | the default role from the settings |
 
-📦 Clean and extensible architecture
+A group named `administrator` gives full admin rights, so restrict who can join it in Cognito.
 
-📦 Installation
+## Locked out?
 
-Download or clone this repository.
+If you enabled **Cognito only** and Cognito is unavailable, add this to `wp-config.php`:
 
-Upload the plugin folder cognito-authentication to:
+```php
+define( 'SSOAC_SHOW_WP_LOGIN', true );
+```
 
-/wp-content/plugins/
+## Hooks
 
+| Hook | Type | Use |
+|---|---|---|
+| `ssoac_require_verified_email` | filter | Default `true`. |
+| `ssoac_allow_user_creation` | filter | Return `false` to let in only existing WordPress users. |
+| `ssoac_manage_user_roles` | filter | Return `false` to leave a user's roles alone. |
+| `ssoac_user_roles` | filter | Change the roles given to a user. |
+| `ssoac_user_authenticated` | action | `( WP_User $user, array $attributes, array $groups )` after a Cognito login. |
+| `login_redirect` | core filter | Where to send the user after login. |
 
-Activate it in WordPress Admin → Plugins.
+Example: keep administrators' roles untouched.
 
-Go to Settings → Cognito Auth to configure the plugin.
+```php
+add_filter( 'ssoac_manage_user_roles', function ( $manage, $user_id ) {
+	return ! user_can( $user_id, 'manage_options' );
+}, 10, 2 );
+```
 
-Enter your AWS Cognito:
+## User meta
 
-Cognito Domain (Hosted UI)
+Cognito attributes are saved as `ssoac_<attribute>` (for example `ssoac_sub`, `ssoac_email_verified`, `ssoac_phone_number`), plus `ssoac_groups`, `ssoac_authenticated` and `ssoac_last_sync`.
 
-App Client ID
+## Upgrading from 1.x ("Cognito Authentication")
 
-App Client Secret
+Version 2.0 copies your old `cognito_*` settings and user meta to the new `ssoac_*` names. Deactivate the old plugin, activate this one, and **add the new callback URL** (`?ssoac=callback`) to your app client.
 
-AWS Region
+## Security
 
-Add the Callback URL displayed in the plugin settings to your AWS Cognito App Client.
+Found a vulnerability? Please don't open a public issue: use GitHub's [private vulnerability reporting](https://github.com/ldominguezc/sso-for-amazon-cognito/security/advisories/new).
 
-🔧 AWS Cognito Setup
+## License
 
-Inside the AWS Console:
-
-Go to Amazon Cognito → User Pools
-
-Select your User Pool
-
-Navigate to App Integration → App Clients and Analytics
-
-Select or create an App Client
-
-Under Hosted UI configuration:
-
-Allowed callback URLs: add the plugin’s callback URL
-
-Allowed sign-out URLs: your site homepage
-
-Grant types:
-
-✔ Authorization Code Grant
-
-OpenID Connect scopes:
-
-✔ openid
-
-✔ email
-
-✔ profile
-
-✔ any additional scopes you plan to use
-
-⚙️ Plugin Settings
-
-All settings are available in Settings → Cognito Auth.
-
-Setting	Description
-Enable Cognito Auth	Activates Cognito authentication
-Cognito Domain	Your Hosted UI domain
-Client ID / Secret	App client credentials
-Scopes	Default: openid email
-Hide WordPress login screen	Replaces WP login with Cognito-only login
-Button Text	Custom text for login button
-Alternative Login Text	Text under the button
-Login Page Title	Custom title when WP login is hidden
-Button Description	Text shown under the button
-🔐 Authentication Flow
-
-User clicks Continue With Cognito
-
-User is redirected to Cognito Hosted UI
-
-They authenticate
-
-Cognito sends an authorization code back
-
-Plugin exchanges the code for tokens
-
-User is logged in and assigned the appropriate role
-
-User is redirected into WordPress
-
-❓ FAQ
-Does the plugin work with existing WordPress users?
-
-Yes. If the email matches, the user is authenticated and updated.
-
-What if Cognito returns no groups?
-
-The plugin handles it gracefully and preserves the existing WordPress role.
-
-Can I disable the WP login screen?
-
-Yes. Enable Hide WordPress Login to remove the traditional login forms.
-
-I get an “invalid_scope” error. What does it mean?
-
-The scopes you requested aren’t enabled in your App Client.
-Enable them under OpenID Connect scopes in Cognito.
-
-📘 Changelog
-1.2.0
-
-Enhanced login screen customization
-
-Improved hiding of WordPress native login
-
-Better validation of empty custom text fields
-
-More robust Cognito callback handling
-
-Improved error display
-
-Code refactoring for better reliability
-
-1.1.0
-
-Added customizable titles, button text, and descriptions
-
-Added option to disable WP login form
-
-1.0.0
-
-Initial release
+[GPL-2.0-or-later](LICENSE)
