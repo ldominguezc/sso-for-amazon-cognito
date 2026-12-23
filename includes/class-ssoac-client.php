@@ -2,7 +2,7 @@
 /**
  * HTTP client for the Amazon Cognito OAuth 2.0 endpoints.
  *
- * @package SSO_For_Amazon_Cognito
+ * @package Poolgate_SSO_For_Amazon_Cognito
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -128,7 +128,7 @@ class SSOAC_Client {
 		}
 
 		if ( empty( $data['access_token'] ) || empty( $data['id_token'] ) ) {
-			return new WP_Error( 'ssoac_no_tokens', __( 'Amazon Cognito did not return the expected tokens.', 'sso-for-amazon-cognito' ) );
+			return new WP_Error( 'ssoac_no_tokens', __( 'Amazon Cognito did not return the expected tokens.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		return $data;
@@ -166,31 +166,31 @@ class SSOAC_Client {
 	public function validate_id_token( $id_token ) {
 		$parts = explode( '.', (string) $id_token );
 		if ( 3 !== count( $parts ) ) {
-			return new WP_Error( 'ssoac_bad_token', __( 'The ID token is malformed.', 'sso-for-amazon-cognito' ) );
+			return new WP_Error( 'ssoac_bad_token', __( 'The ID token is malformed.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		$claims = json_decode( self::base64url_decode( $parts[1] ), true );
 		if ( ! is_array( $claims ) ) {
-			return new WP_Error( 'ssoac_bad_token', __( 'The ID token is malformed.', 'sso-for-amazon-cognito' ) );
+			return new WP_Error( 'ssoac_bad_token', __( 'The ID token is malformed.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		$audience = isset( $claims['aud'] ) ? (array) $claims['aud'] : array();
 		if ( ! in_array( $this->client_id, $audience, true ) ) {
-			return new WP_Error( 'ssoac_bad_token', __( 'The ID token was issued for a different app client.', 'sso-for-amazon-cognito' ) );
+			return new WP_Error( 'ssoac_bad_token', __( 'The ID token was issued for a different app client.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		if ( isset( $claims['token_use'] ) && 'id' !== $claims['token_use'] ) {
-			return new WP_Error( 'ssoac_bad_token', __( 'The token is not an ID token.', 'sso-for-amazon-cognito' ) );
+			return new WP_Error( 'ssoac_bad_token', __( 'The token is not an ID token.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		$leeway = 60;
 		if ( empty( $claims['exp'] ) || (int) $claims['exp'] < time() - $leeway ) {
-			return new WP_Error( 'ssoac_bad_token', __( 'The ID token has expired.', 'sso-for-amazon-cognito' ) );
+			return new WP_Error( 'ssoac_bad_token', __( 'The ID token has expired.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		$issuer = $this->get_expected_issuer();
 		if ( $issuer && ( empty( $claims['iss'] ) || $issuer !== $claims['iss'] ) ) {
-			return new WP_Error( 'ssoac_bad_token', __( 'The ID token was issued by a different user pool.', 'sso-for-amazon-cognito' ) );
+			return new WP_Error( 'ssoac_bad_token', __( 'The ID token was issued by a different user pool.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		return $claims;
@@ -246,13 +246,13 @@ class SSOAC_Client {
 		$code = (int) wp_remote_retrieve_response_code( $response );
 
 		if ( ! is_array( $data ) ) {
-			return new WP_Error( 'ssoac_bad_response', __( 'Unexpected response from Amazon Cognito.', 'sso-for-amazon-cognito' ) );
+			return new WP_Error( 'ssoac_bad_response', __( 'Unexpected response from Amazon Cognito.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		if ( $code >= 400 || isset( $data['error'] ) ) {
 			$error = isset( $data['error'] ) ? sanitize_key( $data['error'] ) : 'http_' . $code;
 			ssoac_log( 'Cognito returned an error: ' . $error );
-			return new WP_Error( 'ssoac_' . $error, __( 'Amazon Cognito rejected the request.', 'sso-for-amazon-cognito' ), array( 'cognito_error' => $error ) );
+			return new WP_Error( 'ssoac_' . $error, __( 'Amazon Cognito rejected the request.', 'poolgate-sso-for-amazon-cognito' ), array( 'cognito_error' => $error ) );
 		}
 
 		return $data;

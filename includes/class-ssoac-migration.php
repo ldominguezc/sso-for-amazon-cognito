@@ -2,7 +2,7 @@
 /**
  * Migrates settings and user data from the pre-2.0 "Cognito Authentication" plugin.
  *
- * @package SSO_For_Amazon_Cognito
+ * @package Poolgate_SSO_For_Amazon_Cognito
  */
 
 if ( ! defined( 'ABSPATH' ) ) {

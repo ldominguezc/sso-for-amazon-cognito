@@ -1,4 +1,4 @@
-/* SSO for Amazon Cognito – settings page. */
+/* Poolgate – settings page. */
 ( function ( $ ) {
 	'use strict';
 

@@ -1,8 +1,8 @@
 <?php
 /**
- * Settings page (Settings → Amazon Cognito SSO).
+ * Settings page (Settings → Poolgate SSO).
  *
- * @package SSO_For_Amazon_Cognito
+ * @package Poolgate_SSO_For_Amazon_Cognito
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 class SSOAC_Settings {
 
-	const PAGE  = 'sso-for-amazon-cognito';
+	const PAGE  = 'poolgate-sso-for-amazon-cognito';
 	const GROUP = 'ssoac_settings';
 
 	/**
@@ -32,8 +32,8 @@ class SSOAC_Settings {
 	 */
 	public static function add_menu() {
 		add_options_page(
-			__( 'SSO for Amazon Cognito', 'sso-for-amazon-cognito' ),
-			__( 'Amazon Cognito SSO', 'sso-for-amazon-cognito' ),
+			__( 'Poolgate – SSO for Amazon Cognito', 'poolgate-sso-for-amazon-cognito' ),
+			__( 'Poolgate SSO', 'poolgate-sso-for-amazon-cognito' ),
 			'manage_options',
 			self::PAGE,
 			array( __CLASS__, 'render_page' )
@@ -58,6 +58,16 @@ class SSOAC_Settings {
 		register_setting( self::GROUP, 'ssoac_auth_enabled', $checkbox );
 		register_setting( self::GROUP, 'ssoac_hide_wp_login', $checkbox );
 		register_setting( self::GROUP, 'ssoac_auto_create_roles', array_merge( $checkbox, array( 'default' => '1' ) ) );
+		register_setting( self::GROUP, 'ssoac_allow_user_creation', $checkbox );
+		register_setting(
+			self::GROUP,
+			'ssoac_allowed_privileged_roles',
+			array(
+				'type'              => 'array',
+				'sanitize_callback' => array( __CLASS__, 'sanitize_privileged_roles' ),
+				'default'           => array(),
+			)
+		);
 		register_setting(
 			self::GROUP,
 			'ssoac_region',
@@ -144,25 +154,35 @@ class SSOAC_Settings {
 	}
 
 	/**
-	 * Hosted UI domain: https URL without path or trailing slash.
+	 * Hosted UI domain: https://<hostname>, no path, query or trailing slash.
+	 *
+	 * Accepts Cognito domains (xxx.auth.<region>.amazoncognito.com) and custom
+	 * domains. The hostname must be a valid DNS name: letters, digits and
+	 * hyphens in dot-separated labels, at least two labels.
 	 *
 	 * @param mixed $value Raw value.
 	 * @return string
 	 */
 	public static function sanitize_domain( $value ) {
-		$value = trim( (string) $value );
+		$value = trim( sanitize_text_field( (string) $value ) );
 		if ( '' === $value ) {
 			return '';
 		}
-		if ( ! preg_match( '#^https?://#i', $value ) ) {
+		if ( ! preg_match( '#^[a-z][a-z0-9+.\-]*://#i', $value ) ) {
 			$value = 'https://' . $value;
 		}
-		$host = wp_parse_url( $value, PHP_URL_HOST );
-		if ( ! $host ) {
-			add_settings_error( 'ssoac_domain', 'ssoac_domain', __( 'The Cognito domain is not a valid URL.', 'sso-for-amazon-cognito' ) );
+
+		$url    = esc_url_raw( $value, array( 'https' ) );
+		$host   = $url ? strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) ) : '';
+		$label  = '[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?';
+		$is_dns = (bool) preg_match( '/^' . $label . '(?:\.' . $label . ')+$/', $host ) && strlen( $host ) <= 253;
+
+		if ( ! $is_dns || filter_var( $host, FILTER_VALIDATE_IP ) ) {
+			add_settings_error( 'ssoac_domain', 'ssoac_domain', __( 'The Cognito domain must be an https address such as https://your-domain.auth.us-east-1.amazoncognito.com.', 'poolgate-sso-for-amazon-cognito' ) );
 			return (string) get_option( 'ssoac_domain', '' );
 		}
-		return 'https://' . strtolower( $host );
+
+		return 'https://' . $host;
 	}
 
 	/**
@@ -192,8 +212,28 @@ class SSOAC_Settings {
 	 * @return string
 	 */
 	public static function sanitize_role( $value ) {
-		$value = sanitize_key( (string) $value );
-		return get_role( $value ) ? $value : 'subscriber';
+		$value   = sanitize_key( (string) $value );
+		$manager = new SSOAC_Role_Manager();
+		return get_role( $value ) && ! $manager->is_privileged_role( $value ) ? $value : 'subscriber';
+	}
+
+	/**
+	 * Privileged roles a site administrator allows Cognito groups to grant.
+	 *
+	 * @param mixed $value Raw value.
+	 * @return string[]
+	 */
+	public static function sanitize_privileged_roles( $value ) {
+		$manager = new SSOAC_Role_Manager();
+		$roles   = array_map( 'sanitize_key', array_filter( (array) $value, 'is_string' ) );
+		return array_values(
+			array_filter(
+				array_unique( $roles ),
+				static function ( $role ) use ( $manager ) {
+					return $manager->is_privileged_role( $role );
+				}
+			)
+		);
 	}
 
 	/**
@@ -212,11 +252,11 @@ class SSOAC_Settings {
 			'ssoacAdmin',
 			array(
 				'nonce'         => wp_create_nonce( 'ssoac_delete_role' ),
-				'confirmHide'   => __( "Hide the WordPress login form?\n\nOnly do this after you have tested logging in with Cognito. If Cognito fails, add define( 'SSOAC_SHOW_WP_LOGIN', true ); to wp-config.php to get the form back.", 'sso-for-amazon-cognito' ),
-				'confirmDelete' => __( 'Delete this role? Users who have it will lose it.', 'sso-for-amazon-cognito' ),
-				'deleting'      => __( 'Deleting…', 'sso-for-amazon-cognito' ),
-				'delete'        => __( 'Delete', 'sso-for-amazon-cognito' ),
-				'error'         => __( 'The role could not be deleted.', 'sso-for-amazon-cognito' ),
+				'confirmHide'   => __( "Hide the WordPress login form?\n\nOnly do this after you have tested logging in with Cognito. If Cognito fails, add define( 'SSOAC_SHOW_WP_LOGIN', true ); to wp-config.php to get the form back.", 'poolgate-sso-for-amazon-cognito' ),
+				'confirmDelete' => __( 'Delete this role? Users who have it will lose it.', 'poolgate-sso-for-amazon-cognito' ),
+				'deleting'      => __( 'Deleting…', 'poolgate-sso-for-amazon-cognito' ),
+				'delete'        => __( 'Delete', 'poolgate-sso-for-amazon-cognito' ),
+				'error'         => __( 'The role could not be deleted.', 'poolgate-sso-for-amazon-cognito' ),
 			)
 		);
 	}
@@ -228,14 +268,14 @@ class SSOAC_Settings {
 		check_ajax_referer( 'ssoac_delete_role', 'nonce' );
 
 		if ( ! current_user_can( 'manage_options' ) ) {
-			wp_send_json_error( __( 'You are not allowed to do this.', 'sso-for-amazon-cognito' ), 403 );
+			wp_send_json_error( __( 'You are not allowed to do this.', 'poolgate-sso-for-amazon-cognito' ), 403 );
 		}
 
 		$role_slug = isset( $_POST['role_slug'] ) ? sanitize_key( wp_unslash( $_POST['role_slug'] ) ) : '';
 		$manager   = new SSOAC_Role_Manager();
 
 		if ( '' === $role_slug || ! $manager->delete_role( $role_slug ) ) {
-			wp_send_json_error( __( 'The role could not be deleted.', 'sso-for-amazon-cognito' ) );
+			wp_send_json_error( __( 'The role could not be deleted.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		wp_send_json_success();
@@ -312,9 +352,9 @@ class SSOAC_Settings {
 			<td><?php echo esc_html( $label ); ?></td>
 			<td>
 				<?php if ( $ok ) : ?>
-					<span class="dashicons dashicons-yes-alt" style="color:#008a20" aria-hidden="true"></span> <?php esc_html_e( 'Yes', 'sso-for-amazon-cognito' ); ?>
+					<span class="dashicons dashicons-yes-alt" style="color:#008a20" aria-hidden="true"></span> <?php esc_html_e( 'Yes', 'poolgate-sso-for-amazon-cognito' ); ?>
 				<?php else : ?>
-					<span class="dashicons dashicons-dismiss" style="color:#d63638" aria-hidden="true"></span> <?php esc_html_e( 'No', 'sso-for-amazon-cognito' ); ?>
+					<span class="dashicons dashicons-dismiss" style="color:#d63638" aria-hidden="true"></span> <?php esc_html_e( 'No', 'poolgate-sso-for-amazon-cognito' ); ?>
 				<?php endif; ?>
 			</td>
 		</tr>
@@ -338,64 +378,100 @@ class SSOAC_Settings {
 			<h1><?php echo esc_html( get_admin_page_title() ); ?></h1>
 
 			<?php if ( defined( 'SSOAC_SHOW_WP_LOGIN' ) && SSOAC_SHOW_WP_LOGIN ) : ?>
-				<div class="notice notice-warning inline"><p><?php esc_html_e( 'SSOAC_SHOW_WP_LOGIN is defined in wp-config.php, so the WordPress login form is always shown.', 'sso-for-amazon-cognito' ); ?></p></div>
+				<div class="notice notice-warning inline"><p><?php esc_html_e( 'SSOAC_SHOW_WP_LOGIN is defined in wp-config.php, so the WordPress login form is always shown.', 'poolgate-sso-for-amazon-cognito' ); ?></p></div>
 			<?php endif; ?>
 
 			<form action="options.php" method="post">
 				<?php settings_fields( self::GROUP ); ?>
 
-				<h2><?php esc_html_e( 'Amazon Cognito', 'sso-for-amazon-cognito' ); ?></h2>
+				<h2><?php esc_html_e( 'Amazon Cognito', 'poolgate-sso-for-amazon-cognito' ); ?></h2>
 				<table class="form-table" role="presentation">
 					<?php
-					self::checkbox_row( 'ssoac_auth_enabled', __( 'Enable', 'sso-for-amazon-cognito' ), __( 'Show the Cognito login button on the WordPress login page', 'sso-for-amazon-cognito' ) );
+					self::checkbox_row( 'ssoac_auth_enabled', __( 'Enable', 'poolgate-sso-for-amazon-cognito' ), __( 'Show the Cognito login button on the WordPress login page', 'poolgate-sso-for-amazon-cognito' ) );
 					self::text_row(
 						'ssoac_domain',
-						__( 'Cognito domain', 'sso-for-amazon-cognito' ),
-						__( 'Your user pool’s Hosted UI domain, e.g. https://your-domain.auth.us-east-1.amazoncognito.com', 'sso-for-amazon-cognito' ),
+						__( 'Cognito domain', 'poolgate-sso-for-amazon-cognito' ),
+						__( 'Your user pool’s Hosted UI domain, e.g. https://your-domain.auth.us-east-1.amazoncognito.com', 'poolgate-sso-for-amazon-cognito' ),
 						array(
 							'type'        => 'url',
 							'placeholder' => 'https://your-domain.auth.us-east-1.amazoncognito.com',
 						)
 					);
-					self::text_row( 'ssoac_client_id', __( 'App client ID', 'sso-for-amazon-cognito' ) );
+					self::text_row( 'ssoac_client_id', __( 'App client ID', 'poolgate-sso-for-amazon-cognito' ) );
 					self::text_row(
 						'ssoac_client_secret',
-						__( 'App client secret', 'sso-for-amazon-cognito' ),
+						__( 'App client secret', 'poolgate-sso-for-amazon-cognito' ),
 						$has_secret
-							? __( 'A secret is saved. Leave empty to keep it.', 'sso-for-amazon-cognito' )
-							: __( 'Leave empty if your app client has no secret.', 'sso-for-amazon-cognito' ),
+							? __( 'A secret is saved. Leave empty to keep it.', 'poolgate-sso-for-amazon-cognito' )
+							: __( 'Leave empty if your app client has no secret.', 'poolgate-sso-for-amazon-cognito' ),
 						array(
 							'type'  => 'password',
 							'value' => '',
 						)
 					);
-					self::text_row( 'ssoac_region', __( 'AWS region', 'sso-for-amazon-cognito' ), __( 'For example us-east-1 or eu-west-1.', 'sso-for-amazon-cognito' ), array( 'placeholder' => 'us-east-1' ) );
-					self::text_row( 'ssoac_user_pool_id', __( 'User pool ID', 'sso-for-amazon-cognito' ), __( 'Recommended. When set, the plugin checks that the ID token was issued by this user pool.', 'sso-for-amazon-cognito' ), array( 'placeholder' => 'us-east-1_XXXXXXXXX' ) );
-					self::text_row( 'ssoac_scopes', __( 'OAuth scopes', 'sso-for-amazon-cognito' ), __( 'Separated by spaces. They must be enabled in the app client. Usually "openid email profile".', 'sso-for-amazon-cognito' ), array( 'placeholder' => 'openid email' ) );
+					self::text_row( 'ssoac_region', __( 'AWS region', 'poolgate-sso-for-amazon-cognito' ), __( 'For example us-east-1 or eu-west-1.', 'poolgate-sso-for-amazon-cognito' ), array( 'placeholder' => 'us-east-1' ) );
+					self::text_row( 'ssoac_user_pool_id', __( 'User pool ID', 'poolgate-sso-for-amazon-cognito' ), __( 'Recommended. When set, the plugin checks that the ID token was issued by this user pool.', 'poolgate-sso-for-amazon-cognito' ), array( 'placeholder' => 'us-east-1_XXXXXXXXX' ) );
+					self::text_row( 'ssoac_scopes', __( 'OAuth scopes', 'poolgate-sso-for-amazon-cognito' ), __( 'Separated by spaces. They must be enabled in the app client. Usually "openid email profile".', 'poolgate-sso-for-amazon-cognito' ), array( 'placeholder' => 'openid email' ) );
 					?>
 				</table>
 
-				<h2><?php esc_html_e( 'Login page', 'sso-for-amazon-cognito' ); ?></h2>
+				<h2><?php esc_html_e( 'Login page', 'poolgate-sso-for-amazon-cognito' ); ?></h2>
 				<table class="form-table" role="presentation">
 					<?php
-					self::checkbox_row( 'ssoac_hide_wp_login', __( 'Cognito only', 'sso-for-amazon-cognito' ), __( 'Hide the WordPress username and password form', 'sso-for-amazon-cognito' ) );
-					self::text_row( 'ssoac_button_text', __( 'Button text', 'sso-for-amazon-cognito' ), '', array( 'placeholder' => __( 'Continue with Cognito', 'sso-for-amazon-cognito' ) ) );
-					self::text_row( 'ssoac_alternative_text', __( 'Separator text', 'sso-for-amazon-cognito' ), __( 'Shown above the button when both login methods are available.', 'sso-for-amazon-cognito' ), array( 'placeholder' => __( 'Or', 'sso-for-amazon-cognito' ) ) );
-					self::text_row( 'ssoac_login_title', __( 'Title', 'sso-for-amazon-cognito' ), __( 'Shown when the WordPress form is hidden.', 'sso-for-amazon-cognito' ), array( 'placeholder' => __( 'Log in', 'sso-for-amazon-cognito' ) ) );
-					self::text_row( 'ssoac_button_description', __( 'Text under the button', 'sso-for-amazon-cognito' ), __( 'Shown when the WordPress form is hidden.', 'sso-for-amazon-cognito' ) );
+					self::checkbox_row( 'ssoac_hide_wp_login', __( 'Cognito only', 'poolgate-sso-for-amazon-cognito' ), __( 'Hide the WordPress username and password form', 'poolgate-sso-for-amazon-cognito' ) );
+					self::text_row( 'ssoac_button_text', __( 'Button text', 'poolgate-sso-for-amazon-cognito' ), '', array( 'placeholder' => __( 'Continue with Cognito', 'poolgate-sso-for-amazon-cognito' ) ) );
+					self::text_row( 'ssoac_alternative_text', __( 'Separator text', 'poolgate-sso-for-amazon-cognito' ), __( 'Shown above the button when both login methods are available.', 'poolgate-sso-for-amazon-cognito' ), array( 'placeholder' => __( 'Or', 'poolgate-sso-for-amazon-cognito' ) ) );
+					self::text_row( 'ssoac_login_title', __( 'Title', 'poolgate-sso-for-amazon-cognito' ), __( 'Shown when the WordPress form is hidden.', 'poolgate-sso-for-amazon-cognito' ), array( 'placeholder' => __( 'Log in', 'poolgate-sso-for-amazon-cognito' ) ) );
+					self::text_row( 'ssoac_button_description', __( 'Text under the button', 'poolgate-sso-for-amazon-cognito' ), __( 'Shown when the WordPress form is hidden.', 'poolgate-sso-for-amazon-cognito' ) );
 					?>
 				</table>
 
-				<h2><?php esc_html_e( 'Roles', 'sso-for-amazon-cognito' ); ?></h2>
-				<p><?php esc_html_e( 'On every login the user’s roles are replaced by the WordPress roles whose slug matches their Cognito groups (for example "Premium Users" → premium_users). Users with no matching group get the default role.', 'sso-for-amazon-cognito' ); ?></p>
+				<h2><?php esc_html_e( 'Users and roles', 'poolgate-sso-for-amazon-cognito' ); ?></h2>
+				<p><?php esc_html_e( 'On every login the user’s roles are synced with the WordPress roles whose slug matches their Cognito groups (for example "Premium Users" → premium_users). Users with no matching group get the default role.', 'poolgate-sso-for-amazon-cognito' ); ?></p>
+				<p><?php esc_html_e( 'Privileged roles (any role that can manage the site, users, plugins, themes or other people’s content, such as Administrator or Editor) are never given from a Cognito group, and are never removed from a user who already has them, unless you allow that role below.', 'poolgate-sso-for-amazon-cognito' ); ?></p>
 				<table class="form-table" role="presentation">
-					<?php self::checkbox_row( 'ssoac_auto_create_roles', __( 'Create roles', 'sso-for-amazon-cognito' ), __( 'Create a role (with Subscriber capabilities) for each Cognito group that has none', 'sso-for-amazon-cognito' ), '1' ); ?>
+					<?php
+					self::checkbox_row( 'ssoac_allow_user_creation', __( 'Create accounts', 'poolgate-sso-for-amazon-cognito' ), __( 'Create a WordPress account the first time a Cognito user without one logs in. When off, only existing WordPress users (matched by verified email) can log in.', 'poolgate-sso-for-amazon-cognito' ) );
+					self::checkbox_row( 'ssoac_auto_create_roles', __( 'Create roles', 'poolgate-sso-for-amazon-cognito' ), __( 'Create a role (with Subscriber capabilities) for each Cognito group that has none', 'poolgate-sso-for-amazon-cognito' ), '1' );
+					?>
 					<tr>
-						<th scope="row"><label for="ssoac_default_role"><?php esc_html_e( 'Default role', 'sso-for-amazon-cognito' ); ?></label></th>
+						<th scope="row"><label for="ssoac_default_role"><?php esc_html_e( 'Default role', 'poolgate-sso-for-amazon-cognito' ); ?></label></th>
 						<td>
 							<select name="ssoac_default_role" id="ssoac_default_role">
-								<?php wp_dropdown_roles( get_option( 'ssoac_default_role', 'subscriber' ) ); ?>
+								<?php
+								$default_role = (string) get_option( 'ssoac_default_role', 'subscriber' );
+								foreach ( wp_roles()->get_names() as $slug => $name ) {
+									if ( $roles_manager->is_privileged_role( $slug ) ) {
+										continue;
+									}
+									printf( '<option value="%1$s" %2$s>%3$s</option>', esc_attr( $slug ), selected( $default_role, $slug, false ), esc_html( translate_user_role( $name ) ) );
+								}
+								?>
 							</select>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Privileged roles from groups', 'poolgate-sso-for-amazon-cognito' ); ?></th>
+						<td>
+							<fieldset>
+								<legend class="screen-reader-text"><?php esc_html_e( 'Privileged roles from groups', 'poolgate-sso-for-amazon-cognito' ); ?></legend>
+								<input type="hidden" name="ssoac_allowed_privileged_roles[]" value="" />
+								<?php
+								$allowed = $roles_manager->get_allowed_privileged_roles();
+								foreach ( wp_roles()->get_names() as $slug => $name ) {
+									if ( ! $roles_manager->is_privileged_role( $slug ) ) {
+										continue;
+									}
+									?>
+									<label>
+										<input type="checkbox" name="ssoac_allowed_privileged_roles[]" value="<?php echo esc_attr( $slug ); ?>" <?php checked( in_array( $slug, $allowed, true ) ); ?> />
+										<?php echo esc_html( translate_user_role( $name ) ); ?> <code><?php echo esc_html( $slug ); ?></code>
+									</label><br />
+									<?php
+								}
+								?>
+								<p class="description"><?php esc_html_e( 'Only tick a role if you fully control who can join the Cognito group with that name. Anyone in that group will get the role.', 'poolgate-sso-for-amazon-cognito' ); ?></p>
+							</fieldset>
 						</td>
 					</tr>
 				</table>
@@ -403,24 +479,24 @@ class SSOAC_Settings {
 				<?php submit_button(); ?>
 			</form>
 
-			<h2><?php esc_html_e( 'App client settings in AWS', 'sso-for-amazon-cognito' ); ?></h2>
+			<h2><?php esc_html_e( 'App client settings in AWS', 'poolgate-sso-for-amazon-cognito' ); ?></h2>
 			<table class="form-table" role="presentation">
 				<tr>
-					<th scope="row"><?php esc_html_e( 'Allowed callback URL', 'sso-for-amazon-cognito' ); ?></th>
+					<th scope="row"><?php esc_html_e( 'Allowed callback URL', 'poolgate-sso-for-amazon-cognito' ); ?></th>
 					<td><code><?php echo esc_html( SSOAC_Auth_Handler::get_callback_url() ); ?></code></td>
 				</tr>
 				<tr>
-					<th scope="row"><?php esc_html_e( 'Allowed sign-out URL', 'sso-for-amazon-cognito' ); ?></th>
+					<th scope="row"><?php esc_html_e( 'Allowed sign-out URL', 'poolgate-sso-for-amazon-cognito' ); ?></th>
 					<td><code><?php echo esc_html( home_url( '/' ) ); ?></code></td>
 				</tr>
 				<tr>
-					<th scope="row"><?php esc_html_e( 'OAuth grant type', 'sso-for-amazon-cognito' ); ?></th>
-					<td><?php esc_html_e( 'Authorization code grant', 'sso-for-amazon-cognito' ); ?></td>
+					<th scope="row"><?php esc_html_e( 'OAuth grant type', 'poolgate-sso-for-amazon-cognito' ); ?></th>
+					<td><?php esc_html_e( 'Authorization code grant', 'poolgate-sso-for-amazon-cognito' ); ?></td>
 				</tr>
 			</table>
 
 			<?php if ( $detected_groups ) : ?>
-				<h2><?php esc_html_e( 'Cognito groups seen so far', 'sso-for-amazon-cognito' ); ?></h2>
+				<h2><?php esc_html_e( 'Cognito groups seen so far', 'poolgate-sso-for-amazon-cognito' ); ?></h2>
 				<p>
 					<?php foreach ( $detected_groups as $group ) : ?>
 						<code><?php echo esc_html( $group ); ?></code>
@@ -429,14 +505,14 @@ class SSOAC_Settings {
 			<?php endif; ?>
 
 			<?php if ( $created_roles ) : ?>
-				<h2><?php esc_html_e( 'Roles created by the plugin', 'sso-for-amazon-cognito' ); ?></h2>
+				<h2><?php esc_html_e( 'Roles created by the plugin', 'poolgate-sso-for-amazon-cognito' ); ?></h2>
 				<table class="widefat striped" style="max-width:900px">
 					<thead>
 						<tr>
-							<th><?php esc_html_e( 'Role', 'sso-for-amazon-cognito' ); ?></th>
-							<th><?php esc_html_e( 'Cognito group', 'sso-for-amazon-cognito' ); ?></th>
-							<th><?php esc_html_e( 'Created', 'sso-for-amazon-cognito' ); ?></th>
-							<th><span class="screen-reader-text"><?php esc_html_e( 'Actions', 'sso-for-amazon-cognito' ); ?></span></th>
+							<th><?php esc_html_e( 'Role', 'poolgate-sso-for-amazon-cognito' ); ?></th>
+							<th><?php esc_html_e( 'Cognito group', 'poolgate-sso-for-amazon-cognito' ); ?></th>
+							<th><?php esc_html_e( 'Created', 'poolgate-sso-for-amazon-cognito' ); ?></th>
+							<th><span class="screen-reader-text"><?php esc_html_e( 'Actions', 'poolgate-sso-for-amazon-cognito' ); ?></span></th>
 						</tr>
 					</thead>
 					<tbody>
@@ -445,26 +521,26 @@ class SSOAC_Settings {
 								<td><code><?php echo esc_html( $role['slug'] ); ?></code></td>
 								<td><?php echo esc_html( $role['cognito_group'] ); ?></td>
 								<td><?php echo esc_html( $role['created_at'] ); ?></td>
-								<td><button type="button" class="button button-link-delete ssoac-delete-role" data-role="<?php echo esc_attr( $role['slug'] ); ?>"><?php esc_html_e( 'Delete', 'sso-for-amazon-cognito' ); ?></button></td>
+								<td><button type="button" class="button button-link-delete ssoac-delete-role" data-role="<?php echo esc_attr( $role['slug'] ); ?>"><?php esc_html_e( 'Delete', 'poolgate-sso-for-amazon-cognito' ); ?></button></td>
 							</tr>
 						<?php endforeach; ?>
 					</tbody>
 				</table>
 			<?php endif; ?>
 
-			<h2><?php esc_html_e( 'Status', 'sso-for-amazon-cognito' ); ?></h2>
+			<h2><?php esc_html_e( 'Status', 'poolgate-sso-for-amazon-cognito' ); ?></h2>
 			<table class="widefat striped" style="max-width:600px">
 				<tbody>
 					<?php
-					self::status_row( __( 'Cognito login enabled', 'sso-for-amazon-cognito' ), (bool) get_option( 'ssoac_auth_enabled' ) );
-					self::status_row( __( 'Domain set', 'sso-for-amazon-cognito' ), '' !== (string) get_option( 'ssoac_domain', '' ) );
-					self::status_row( __( 'Client ID set', 'sso-for-amazon-cognito' ), '' !== (string) get_option( 'ssoac_client_id', '' ) );
-					self::status_row( __( 'Client secret set', 'sso-for-amazon-cognito' ), $has_secret );
-					self::status_row( __( 'User pool ID set (issuer check)', 'sso-for-amazon-cognito' ), '' !== (string) get_option( 'ssoac_user_pool_id', '' ) );
-					self::status_row( __( 'WordPress login form hidden', 'sso-for-amazon-cognito' ), ssoac_hide_wp_login() );
+					self::status_row( __( 'Cognito login enabled', 'poolgate-sso-for-amazon-cognito' ), (bool) get_option( 'ssoac_auth_enabled' ) );
+					self::status_row( __( 'Domain set', 'poolgate-sso-for-amazon-cognito' ), '' !== (string) get_option( 'ssoac_domain', '' ) );
+					self::status_row( __( 'Client ID set', 'poolgate-sso-for-amazon-cognito' ), '' !== (string) get_option( 'ssoac_client_id', '' ) );
+					self::status_row( __( 'Client secret set', 'poolgate-sso-for-amazon-cognito' ), $has_secret );
+					self::status_row( __( 'User pool ID set (issuer check)', 'poolgate-sso-for-amazon-cognito' ), '' !== (string) get_option( 'ssoac_user_pool_id', '' ) );
+					self::status_row( __( 'WordPress login form hidden', 'poolgate-sso-for-amazon-cognito' ), ssoac_hide_wp_login() );
 					?>
 					<tr>
-						<td><?php esc_html_e( 'Users who logged in with Cognito', 'sso-for-amazon-cognito' ); ?></td>
+						<td><?php esc_html_e( 'Users who logged in with Cognito', 'poolgate-sso-for-amazon-cognito' ); ?></td>
 						<td><?php echo esc_html( number_format_i18n( $roles_manager->count_cognito_users() ) ); ?></td>
 					</tr>
 				</tbody>
@@ -472,12 +548,12 @@ class SSOAC_Settings {
 
 			<?php if ( ssoac_hide_wp_login() ) : ?>
 				<div class="notice notice-warning inline" style="margin-top:20px">
-					<p><strong><?php esc_html_e( 'Emergency access', 'sso-for-amazon-cognito' ); ?></strong></p>
+					<p><strong><?php esc_html_e( 'Emergency access', 'poolgate-sso-for-amazon-cognito' ); ?></strong></p>
 					<p>
 						<?php
 						printf(
 							/* translators: %s: PHP code to add to wp-config.php */
-							esc_html__( 'If Cognito stops working, add %s to wp-config.php to show the WordPress login form again.', 'sso-for-amazon-cognito' ),
+							esc_html__( 'If Cognito stops working, add %s to wp-config.php to show the WordPress login form again.', 'poolgate-sso-for-amazon-cognito' ),
 							"<code>define( 'SSOAC_SHOW_WP_LOGIN', true );</code>"
 						);
 						?>

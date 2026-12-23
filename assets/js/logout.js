@@ -1,4 +1,4 @@
-/* SSO for Amazon Cognito – logout interstitial. */
+/* Poolgate – logout interstitial. */
 ( function () {
 	'use strict';
 

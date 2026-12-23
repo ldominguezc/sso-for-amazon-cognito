@@ -1,11 +1,12 @@
-# SSO for Amazon Cognito
+# Poolgate – SSO for Amazon Cognito
 
 A WordPress plugin to log in with an **Amazon Cognito** user pool (Hosted UI, OAuth 2.0 / OpenID Connect) and turn **Cognito groups into WordPress roles**.
 
 - Authorization code flow with **PKCE** and a cookie-bound `state`
 - ID token checks: audience, issuer, token use, expiry
-- Creates users on first login, or links existing users by **verified** email
+- Links existing users by **verified** email; optionally creates accounts (off by default)
 - Cognito group → WordPress role, with optional automatic role creation
+- Privileged roles (Administrator, Editor…) are never granted from a group unless an admin allows it
 - Optional **Cognito-only** login page, with an emergency switch
 - Logs the user out of the Hosted UI too
 - Translation ready, no dependencies, PHP 7.4+, WordPress 5.8+
@@ -14,16 +15,16 @@ A WordPress plugin to log in with an **Amazon Cognito** user pool (Hosted UI, OA
 
 ## Install
 
-**From WordPress.org** (once it's approved): Plugins → Add New → search "SSO for Amazon Cognito".
+**From WordPress.org** (once it's approved): Plugins → Add New → search "Poolgate".
 
 **From GitHub:** download the [latest release](https://github.com/ldominguezc/sso-for-amazon-cognito/releases) zip, or:
 
 ```bash
 cd wp-content/plugins
-git clone https://github.com/ldominguezc/sso-for-amazon-cognito.git
+git clone https://github.com/ldominguezc/sso-for-amazon-cognito.git poolgate-sso-for-amazon-cognito
 ```
 
-Then activate it and open **Settings → Amazon Cognito SSO**.
+Then activate it and open **Settings → Poolgate SSO**.
 
 ## Set up Amazon Cognito
 
@@ -39,15 +40,16 @@ Then activate it and open **Settings → Amazon Cognito SSO**.
 
 ## How roles work
 
-On every login the user's roles are replaced by the WordPress roles whose slug matches their Cognito groups:
+On every login the user's roles are synced with the WordPress roles whose slug matches their Cognito groups:
 
 | Cognito group | WordPress role |
 |---|---|
-| `editor` | `editor` (core role) |
 | `Premium Users` | `premium_users` (created with Subscriber capabilities if missing) |
 | *(none)* | the default role from the settings |
 
-A group named `administrator` gives full admin rights, so restrict who can join it in Cognito.
+**Privileged roles** (any role that can manage the site, users, plugins, themes or other people's content, such as `administrator` or `editor`) are protected: a group never grants one and a user who already has one keeps it, unless you allow that role in **Settings → Poolgate SSO**.
+
+New Cognito users only get a WordPress account if you turn on **Create accounts** (off by default).
 
 ## Locked out?
 
@@ -62,7 +64,9 @@ define( 'SSOAC_SHOW_WP_LOGIN', true );
 | Hook | Type | Use |
 |---|---|---|
 | `ssoac_require_verified_email` | filter | Default `true`. |
-| `ssoac_allow_user_creation` | filter | Return `false` to let in only existing WordPress users. |
+| `ssoac_allow_user_creation` | filter | Default: the **Create accounts** setting. |
+| `ssoac_allowed_privileged_roles` | filter | Privileged roles that groups may grant. |
+| `ssoac_authenticate` | filter | Return a `WP_Error` to block a Cognito login. |
 | `ssoac_manage_user_roles` | filter | Return `false` to leave a user's roles alone. |
 | `ssoac_user_roles` | filter | Change the roles given to a user. |
 | `ssoac_user_authenticated` | action | `( WP_User $user, array $attributes, array $groups )` after a Cognito login. |

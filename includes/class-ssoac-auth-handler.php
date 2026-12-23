@@ -2,7 +2,7 @@
 /**
  * Login flow: redirect to Cognito, handle the callback, create or update the user.
  *
- * @package SSO_For_Amazon_Cognito
+ * @package Poolgate_SSO_For_Amazon_Cognito
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -55,7 +55,10 @@ class SSOAC_Auth_Handler {
 	 * @return string
 	 */
 	public static function get_login_url( $redirect_to = '' ) {
-		$args = array( 'ssoac' => 'login' );
+		$args = array(
+			'ssoac'    => 'login',
+			'_wpnonce' => wp_create_nonce( 'ssoac_login' ),
+		);
 		if ( $redirect_to ) {
 			$args['redirect_to'] = rawurlencode( $redirect_to );
 		}
@@ -69,7 +72,7 @@ class SSOAC_Auth_Handler {
 	 */
 	public function initiate_login( $redirect_to = '' ) {
 		if ( ! get_option( 'ssoac_auth_enabled' ) || ! $this->client->is_configured() ) {
-			wp_die( esc_html__( 'Amazon Cognito login is not enabled or not configured.', 'sso-for-amazon-cognito' ), '', array( 'response' => 403 ) );
+			wp_die( esc_html__( 'Amazon Cognito login is not enabled or not configured.', 'poolgate-sso-for-amazon-cognito' ), '', array( 'response' => 403 ) );
 		}
 
 		$state         = wp_generate_password( 32, false );
@@ -113,23 +116,23 @@ class SSOAC_Auth_Handler {
 	public function handle_error( $error, $error_description ) {
 		ssoac_log( 'Authorization error: ' . $error );
 
-		$message  = '<h1>' . esc_html__( 'Amazon Cognito authentication error', 'sso-for-amazon-cognito' ) . '</h1>';
-		$message .= '<p><strong>' . esc_html__( 'Error:', 'sso-for-amazon-cognito' ) . '</strong> <code>' . esc_html( $error ) . '</code></p>';
+		$message  = '<h1>' . esc_html__( 'Amazon Cognito authentication error', 'poolgate-sso-for-amazon-cognito' ) . '</h1>';
+		$message .= '<p><strong>' . esc_html__( 'Error:', 'poolgate-sso-for-amazon-cognito' ) . '</strong> <code>' . esc_html( $error ) . '</code></p>';
 
 		switch ( $error ) {
 			case 'invalid_scope':
-				$message .= '<p>' . esc_html__( 'The requested OAuth scopes are not enabled in your Cognito app client.', 'sso-for-amazon-cognito' ) . '</p>';
+				$message .= '<p>' . esc_html__( 'The requested OAuth scopes are not enabled in your Cognito app client.', 'poolgate-sso-for-amazon-cognito' ) . '</p>';
 				$message .= '<ol>';
-				$message .= '<li>' . esc_html__( 'In the AWS console, open Amazon Cognito → User pools → your user pool → App clients.', 'sso-for-amazon-cognito' ) . '</li>';
-				$message .= '<li>' . esc_html__( 'In the app client’s login pages settings, enable the OpenID Connect scopes openid, email and profile.', 'sso-for-amazon-cognito' ) . '</li>';
-				$message .= '<li>' . esc_html__( 'Or, in WordPress, reduce the scopes in Settings → Amazon Cognito SSO.', 'sso-for-amazon-cognito' ) . '</li>';
+				$message .= '<li>' . esc_html__( 'In the AWS console, open Amazon Cognito → User pools → your user pool → App clients.', 'poolgate-sso-for-amazon-cognito' ) . '</li>';
+				$message .= '<li>' . esc_html__( 'In the app client’s login pages settings, enable the OpenID Connect scopes openid, email and profile.', 'poolgate-sso-for-amazon-cognito' ) . '</li>';
+				$message .= '<li>' . esc_html__( 'Or, in WordPress, reduce the scopes in Settings → Poolgate SSO.', 'poolgate-sso-for-amazon-cognito' ) . '</li>';
 				$message .= '</ol>';
 				break;
 			case 'unauthorized_client':
-				$message .= '<p>' . esc_html__( 'Unauthorized client. Check the client ID and secret in Settings → Amazon Cognito SSO.', 'sso-for-amazon-cognito' ) . '</p>';
+				$message .= '<p>' . esc_html__( 'Unauthorized client. Check the client ID and secret in Settings → Poolgate SSO.', 'poolgate-sso-for-amazon-cognito' ) . '</p>';
 				break;
 			case 'access_denied':
-				$message .= '<p>' . esc_html__( 'Access was denied by the user or the user pool.', 'sso-for-amazon-cognito' ) . '</p>';
+				$message .= '<p>' . esc_html__( 'Access was denied by the user or the user pool.', 'poolgate-sso-for-amazon-cognito' ) . '</p>';
 				break;
 			default:
 				if ( '' !== $error_description ) {
@@ -137,9 +140,9 @@ class SSOAC_Auth_Handler {
 				}
 		}
 
-		$message .= '<p><a class="button" href="' . esc_url( wp_login_url() ) . '">' . esc_html__( 'Back to login', 'sso-for-amazon-cognito' ) . '</a></p>';
+		$message .= '<p><a class="button" href="' . esc_url( wp_login_url() ) . '">' . esc_html__( 'Back to login', 'poolgate-sso-for-amazon-cognito' ) . '</a></p>';
 
-		wp_die( wp_kses_post( $message ), esc_html__( 'Login error', 'sso-for-amazon-cognito' ), array( 'response' => 400 ) );
+		wp_die( wp_kses_post( $message ), esc_html__( 'Login error', 'poolgate-sso-for-amazon-cognito' ), array( 'response' => 400 ) );
 	}
 
 	/**
@@ -153,7 +156,7 @@ class SSOAC_Auth_Handler {
 		$stored       = $state ? get_transient( 'ssoac_state_' . $state ) : false;
 
 		if ( ! $stored || '' === $cookie_state || ! hash_equals( $cookie_state, $state ) ) {
-			$this->fail( __( 'The login request expired or is invalid. Please try again.', 'sso-for-amazon-cognito' ) );
+			$this->fail( __( 'The login request expired or is invalid. Please try again.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		delete_transient( 'ssoac_state_' . $state );
@@ -161,7 +164,7 @@ class SSOAC_Auth_Handler {
 
 		$tokens = $this->client->exchange_code_for_tokens( $code, self::get_callback_url(), $stored['verifier'] );
 		if ( is_wp_error( $tokens ) ) {
-			$this->fail( __( 'Could not get tokens from Amazon Cognito. Check the plugin settings.', 'sso-for-amazon-cognito' ) );
+			$this->fail( __( 'Could not get tokens from Amazon Cognito. Check the plugin settings.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		$claims = $this->client->validate_id_token( $tokens['id_token'] );
@@ -171,11 +174,11 @@ class SSOAC_Auth_Handler {
 
 		$user_info = $this->client->get_user_info( $tokens['access_token'] );
 		if ( is_wp_error( $user_info ) ) {
-			$this->fail( __( 'Could not read the user’s attributes. Make sure the "openid" and "email" scopes are enabled.', 'sso-for-amazon-cognito' ) );
+			$this->fail( __( 'Could not read the user’s attributes. Make sure the "openid" and "email" scopes are enabled.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		if ( isset( $user_info['sub'], $claims['sub'] ) && $user_info['sub'] !== $claims['sub'] ) {
-			$this->fail( __( 'The user information does not match the ID token.', 'sso-for-amazon-cognito' ) );
+			$this->fail( __( 'The user information does not match the ID token.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		// userInfo first; the ID token adds what userInfo lacks (cognito:groups).
@@ -183,7 +186,7 @@ class SSOAC_Auth_Handler {
 
 		$email = isset( $data['email'] ) ? sanitize_email( $data['email'] ) : '';
 		if ( ! is_email( $email ) ) {
-			$this->fail( __( 'Amazon Cognito did not return an email address. Make sure the "email" scope is enabled.', 'sso-for-amazon-cognito' ) );
+			$this->fail( __( 'Amazon Cognito did not return an email address. Make sure the "email" scope is enabled.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		$verified = isset( $data['email_verified'] ) && in_array( $data['email_verified'], array( true, 'true', 1, '1' ), true );
@@ -197,7 +200,7 @@ class SSOAC_Auth_Handler {
 		 * @param bool $require Default true.
 		 */
 		if ( ! $verified && apply_filters( 'ssoac_require_verified_email', true ) ) {
-			$this->fail( __( 'Your email address is not verified in Amazon Cognito.', 'sso-for-amazon-cognito' ) );
+			$this->fail( __( 'Your email address is not verified in Amazon Cognito.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		$groups = isset( $data['cognito:groups'] ) ? array_map( 'strval', (array) $data['cognito:groups'] ) : array();
@@ -217,6 +220,20 @@ class SSOAC_Auth_Handler {
 		 * @param array   $groups Cognito groups.
 		 */
 		do_action( 'ssoac_user_authenticated', $user, $data, $groups );
+
+		/**
+		 * Filters the user before they are logged in. Return a WP_Error to block the login.
+		 *
+		 * Lets security plugins or site code apply their own rules to Cognito logins.
+		 *
+		 * @param WP_User|WP_Error $user   The user.
+		 * @param array            $data   Merged ID token claims and userInfo attributes.
+		 * @param array            $groups Cognito groups.
+		 */
+		$user = apply_filters( 'ssoac_authenticate', $user, $data, $groups );
+		if ( ! $user instanceof WP_User ) {
+			$this->fail( is_wp_error( $user ) ? $user->get_error_message() : __( 'Login blocked.', 'poolgate-sso-for-amazon-cognito' ) );
+		}
 
 		wp_set_current_user( $user->ID );
 		wp_set_auth_cookie( $user->ID, true );
@@ -238,8 +255,8 @@ class SSOAC_Auth_Handler {
 	private function fail( $message ) {
 		ssoac_log( 'Login failed: ' . $message );
 		wp_die(
-			'<p>' . esc_html( $message ) . '</p><p><a class="button" href="' . esc_url( wp_login_url() ) . '">' . esc_html__( 'Back to login', 'sso-for-amazon-cognito' ) . '</a></p>',
-			esc_html__( 'Login error', 'sso-for-amazon-cognito' ),
+			'<p>' . esc_html( $message ) . '</p><p><a class="button" href="' . esc_url( wp_login_url() ) . '">' . esc_html__( 'Back to login', 'poolgate-sso-for-amazon-cognito' ) . '</a></p>',
+			esc_html__( 'Login error', 'poolgate-sso-for-amazon-cognito' ),
 			array( 'response' => 403 )
 		);
 	}
@@ -279,11 +296,14 @@ class SSOAC_Auth_Handler {
 		/**
 		 * Whether a WordPress account is created for Cognito users who don't have one.
 		 *
-		 * @param bool  $create Default true.
+		 * Off by default: a site administrator must enable "Create accounts" in
+		 * the settings. New accounts never get a privileged role.
+		 *
+		 * @param bool  $create Default: the "Create accounts" setting.
 		 * @param array $data   Cognito attributes.
 		 */
-		if ( ! apply_filters( 'ssoac_allow_user_creation', true, $data ) ) {
-			return new WP_Error( 'ssoac_no_account', __( 'There is no WordPress account for this user.', 'sso-for-amazon-cognito' ) );
+		if ( ! apply_filters( 'ssoac_allow_user_creation', (bool) get_option( 'ssoac_allow_user_creation', '0' ), $data ) ) {
+			return new WP_Error( 'ssoac_no_account', __( 'There is no WordPress account for this user. Ask the site administrator for access.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
 		$username = $this->generate_username( $email, $data );

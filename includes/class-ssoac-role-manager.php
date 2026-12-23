@@ -2,7 +2,7 @@
 /**
  * Maps Cognito groups to WordPress roles.
  *
- * @package SSO_For_Amazon_Cognito
+ * @package Poolgate_SSO_For_Amazon_Cognito
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -22,11 +22,97 @@ class SSOAC_Role_Manager {
 	const CORE_ROLES = array( 'administrator', 'editor', 'author', 'contributor', 'subscriber' );
 
 	/**
-	 * Replaces the user's roles with the ones matching their Cognito groups.
+	 * Capabilities that make a role "privileged".
 	 *
-	 * Each group becomes the role with the same (normalized) slug. Missing roles
+	 * Roles with any of these are never given from a Cognito group unless a
+	 * site administrator allows that role in the settings.
+	 *
+	 * @var string[]
+	 */
+	const PRIVILEGED_CAPS = array(
+		'manage_options',
+		'manage_network',
+		'promote_users',
+		'create_users',
+		'edit_users',
+		'delete_users',
+		'list_users',
+		'install_plugins',
+		'activate_plugins',
+		'edit_plugins',
+		'delete_plugins',
+		'update_plugins',
+		'install_themes',
+		'switch_themes',
+		'edit_themes',
+		'edit_theme_options',
+		'update_core',
+		'unfiltered_html',
+		'unfiltered_upload',
+		'import',
+		'export',
+		'edit_others_posts',
+		'edit_others_pages',
+		'publish_pages',
+		'moderate_comments',
+	);
+
+	/**
+	 * Whether a role has at least one privileged capability.
+	 *
+	 * @param string $role_slug Role slug.
+	 * @return bool
+	 */
+	public function is_privileged_role( $role_slug ) {
+		$role = get_role( $role_slug );
+		if ( ! $role ) {
+			return false;
+		}
+		foreach ( self::PRIVILEGED_CAPS as $cap ) {
+			if ( ! empty( $role->capabilities[ $cap ] ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Privileged roles that a site administrator allowed Cognito groups to grant.
+	 *
+	 * @return string[]
+	 */
+	public function get_allowed_privileged_roles() {
+		$allowed = get_option( 'ssoac_allowed_privileged_roles', array() );
+		$allowed = is_array( $allowed ) ? array_values( array_filter( $allowed, 'is_string' ) ) : array();
+
+		/**
+		 * Filters the privileged roles that Cognito groups may grant.
+		 *
+		 * @param string[] $allowed Role slugs. Default: the ones ticked in the settings.
+		 */
+		return (array) apply_filters( 'ssoac_allowed_privileged_roles', $allowed );
+	}
+
+	/**
+	 * Whether the plugin may add or remove this role.
+	 *
+	 * @param string $role_slug Role slug.
+	 * @return bool
+	 */
+	public function can_manage_role( $role_slug ) {
+		return ! $this->is_privileged_role( $role_slug ) || in_array( $role_slug, $this->get_allowed_privileged_roles(), true );
+	}
+
+	/**
+	 * Syncs the user's roles with their Cognito groups.
+	 *
+	 * Each group maps to the role with the same (normalized) slug. Missing roles
 	 * are created, with the capabilities of Subscriber, when automatic role
 	 * creation is enabled. Users without a matching group get the default role.
+	 *
+	 * Privileged roles (see PRIVILEGED_CAPS) are left alone: a group never
+	 * grants one, and a privileged role the user already has is never removed,
+	 * unless a site administrator allowed that role in the settings.
 	 *
 	 * @param int      $user_id User ID.
 	 * @param string[] $groups  Cognito groups.
@@ -57,31 +143,55 @@ class SSOAC_Role_Manager {
 					continue;
 				}
 			}
+			if ( ! $this->can_manage_role( $slug ) ) {
+				ssoac_log( sprintf( 'Ignored group "%s": role %s is privileged and not allowed.', $group, $slug ) );
+				continue;
+			}
 			$roles[] = $slug;
 		}
 
 		$from_groups = ! empty( $roles );
 		if ( ! $from_groups ) {
 			$default = get_option( 'ssoac_default_role', 'subscriber' );
-			$roles   = array( $this->role_exists( $default ) ? $default : 'subscriber' );
+			$roles   = array( $this->role_exists( $default ) && ! $this->is_privileged_role( $default ) ? $default : 'subscriber' );
 		}
 
 		/**
 		 * Filters the roles given to a user who logs in through Cognito.
+		 *
+		 * Privileged roles that are not allowed are removed after this filter.
 		 *
 		 * @param string[] $roles   Role slugs.
 		 * @param int      $user_id User ID.
 		 * @param string[] $groups  Cognito groups.
 		 */
 		$roles = (array) apply_filters( 'ssoac_user_roles', array_unique( $roles ), $user_id, $groups );
+		$roles = array_values( array_filter( $roles, array( $this, 'can_manage_role' ) ) );
 
 		$user = new WP_User( $user_id );
-		$user->set_role( '' );
-		foreach ( $roles as $role ) {
+
+		// Keep the roles the plugin is not allowed to manage (e.g. administrator set in WordPress).
+		$kept = array_diff( $user->roles, array_filter( $user->roles, array( $this, 'can_manage_role' ) ) );
+
+		// A user who keeps a privileged role doesn't need the default role on top of it.
+		if ( ! $from_groups && $kept ) {
+			$roles = array();
+		}
+
+		$final = array_values( array_unique( array_merge( $kept, $roles ) ) );
+
+		if ( empty( $final ) ) {
+			$final = array( 'subscriber' );
+		}
+
+		foreach ( array_diff( $user->roles, $final ) as $role ) {
+			$user->remove_role( $role );
+		}
+		foreach ( array_diff( $final, $user->roles ) as $role ) {
 			$user->add_role( $role );
 		}
 
-		ssoac_log( sprintf( 'User %d now has roles: %s', $user_id, implode( ', ', $roles ) ) );
+		ssoac_log( sprintf( 'User %d now has roles: %s', $user_id, implode( ', ', $final ) ) );
 
 		return $from_groups;
 	}

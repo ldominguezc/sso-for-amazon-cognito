@@ -2,7 +2,7 @@
 /**
  * Helper functions.
  *
- * @package SSO_For_Amazon_Cognito
+ * @package Poolgate_SSO_For_Amazon_Cognito
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -18,7 +18,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 function ssoac_log( $message ) {
 	if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
-		error_log( 'SSO for Amazon Cognito: ' . $message ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+		error_log( 'Poolgate: ' . $message ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
 	}
 }
 

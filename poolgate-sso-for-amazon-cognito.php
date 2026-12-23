@@ -1,25 +1,25 @@
 <?php
 /**
- * Plugin Name:       SSO for Amazon Cognito
+ * Plugin Name:       Poolgate – SSO for Amazon Cognito
  * Plugin URI:        https://github.com/ldominguezc/sso-for-amazon-cognito
  * Description:       Log in to WordPress with the Amazon Cognito Hosted UI (OAuth 2.0 / OpenID Connect) and assign WordPress roles from Cognito groups.
- * Version:           2.0.0
+ * Version:           2.1.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            Luis Domínguez
  * Author URI:        https://github.com/ldominguezc
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
- * Text Domain:       sso-for-amazon-cognito
+ * Text Domain:       poolgate-sso-for-amazon-cognito
  *
- * @package SSO_For_Amazon_Cognito
+ * @package Poolgate_SSO_For_Amazon_Cognito
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SSOAC_VERSION', '2.0.0' );
+define( 'SSOAC_VERSION', '2.1.0' );
 define( 'SSOAC_PLUGIN_FILE', __FILE__ );
 define( 'SSOAC_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SSOAC_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

@@ -2,7 +2,7 @@
 /**
  * Main plugin class: wires hooks for the login page, callback and logout.
  *
- * @package SSO_For_Amazon_Cognito
+ * @package Poolgate_SSO_For_Amazon_Cognito
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -63,6 +63,8 @@ class SSOAC_Plugin {
 		add_option( 'ssoac_auto_create_roles', '1' );
 		add_option( 'ssoac_hide_wp_login', '0' );
 		add_option( 'ssoac_default_role', 'subscriber' );
+		add_option( 'ssoac_allow_user_creation', '0' );
+		add_option( 'ssoac_allowed_privileged_roles', array() );
 	}
 
 	/**
@@ -84,16 +86,17 @@ class SSOAC_Plugin {
 	 */
 	public function add_settings_link( $links ) {
 		$url = admin_url( 'options-general.php?page=' . SSOAC_Settings::PAGE );
-		array_unshift( $links, '<a href="' . esc_url( $url ) . '">' . esc_html__( 'Settings', 'sso-for-amazon-cognito' ) . '</a>' );
+		array_unshift( $links, '<a href="' . esc_url( $url ) . '">' . esc_html__( 'Settings', 'poolgate-sso-for-amazon-cognito' ) . '</a>' );
 		return $links;
 	}
 
 	/**
 	 * Starts the login or handles the callback (?ssoac=login|callback).
 	 *
-	 * These are top-level navigations started by the user or by Cognito, so
-	 * they carry no WordPress nonce: the callback is protected by the OAuth
-	 * state (bound to a cookie) and PKCE.
+	 * The login request is checked with a nonce. The callback is a redirect
+	 * from Amazon Cognito, which cannot carry a WordPress nonce: it is
+	 * protected by the OAuth 2.0 state (random, single use, bound to a cookie
+	 * set when the login started) and by PKCE.
 	 */
 	public function route_request() {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended
@@ -105,6 +108,15 @@ class SSOAC_Plugin {
 		$handler = new SSOAC_Auth_Handler();
 
 		if ( 'login' === $action ) {
+			// The login link on wp-login.php carries a nonce, so other sites cannot start the flow.
+			$nonce = isset( $_GET['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ) : '';
+			if ( ! wp_verify_nonce( $nonce, 'ssoac_login' ) ) {
+				wp_die(
+					'<p>' . esc_html__( 'The login link has expired. Please try again.', 'poolgate-sso-for-amazon-cognito' ) . '</p><p><a class="button" href="' . esc_url( wp_login_url() ) . '">' . esc_html__( 'Back to login', 'poolgate-sso-for-amazon-cognito' ) . '</a></p>',
+					esc_html__( 'Login error', 'poolgate-sso-for-amazon-cognito' ),
+					array( 'response' => 403 )
+				);
+			}
 			$redirect_to = isset( $_GET['redirect_to'] ) ? esc_url_raw( wp_unslash( $_GET['redirect_to'] ) ) : '';
 			$handler->initiate_login( $redirect_to );
 		} elseif ( 'callback' === $action ) {
@@ -142,9 +154,9 @@ class SSOAC_Plugin {
 		}
 		?>
 		<div class="ssoac-login-wrap">
-			<p class="ssoac-or"><?php echo esc_html( ssoac_get_text_option( 'ssoac_alternative_text', __( 'Or', 'sso-for-amazon-cognito' ) ) ); ?></p>
+			<p class="ssoac-or"><?php echo esc_html( ssoac_get_text_option( 'ssoac_alternative_text', __( 'Or', 'poolgate-sso-for-amazon-cognito' ) ) ); ?></p>
 			<a href="<?php echo esc_url( $this->get_login_url() ); ?>" class="button button-secondary button-large ssoac-login-button">
-				<?php echo esc_html( ssoac_get_text_option( 'ssoac_button_text', __( 'Continue with Cognito', 'sso-for-amazon-cognito' ) ) ); ?>
+				<?php echo esc_html( ssoac_get_text_option( 'ssoac_button_text', __( 'Continue with Cognito', 'poolgate-sso-for-amazon-cognito' ) ) ); ?>
 			</a>
 		</div>
 		<?php
@@ -178,9 +190,9 @@ class SSOAC_Plugin {
 		ob_start();
 		?>
 		<div class="ssoac-login-container">
-			<h2 class="ssoac-login-title"><?php echo esc_html( ssoac_get_text_option( 'ssoac_login_title', __( 'Log in', 'sso-for-amazon-cognito' ) ) ); ?></h2>
+			<h2 class="ssoac-login-title"><?php echo esc_html( ssoac_get_text_option( 'ssoac_login_title', __( 'Log in', 'poolgate-sso-for-amazon-cognito' ) ) ); ?></h2>
 			<a href="<?php echo esc_url( $this->get_login_url() ); ?>" class="button button-primary button-large ssoac-login-button">
-				<?php echo esc_html( ssoac_get_text_option( 'ssoac_button_text', __( 'Continue with Cognito', 'sso-for-amazon-cognito' ) ) ); ?>
+				<?php echo esc_html( ssoac_get_text_option( 'ssoac_button_text', __( 'Continue with Cognito', 'poolgate-sso-for-amazon-cognito' ) ) ); ?>
 			</a>
 			<p class="ssoac-login-description"><?php echo esc_html( ssoac_get_text_option( 'ssoac_button_description', '' ) ); ?></p>
 		</div>
@@ -261,7 +273,7 @@ class SSOAC_Plugin {
 	<meta charset="<?php bloginfo( 'charset' ); ?>">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="robots" content="noindex, nofollow">
-	<title><?php echo esc_html( sprintf( /* translators: %s: site name */ __( 'Logging out – %s', 'sso-for-amazon-cognito' ), get_bloginfo( 'name' ) ) ); ?></title>
+	<title><?php echo esc_html( sprintf( /* translators: %s: site name */ __( 'Logging out – %s', 'poolgate-sso-for-amazon-cognito' ), get_bloginfo( 'name' ) ) ); ?></title>
 	<?php
 	wp_register_style( 'ssoac-logout', SSOAC_PLUGIN_URL . 'assets/css/logout.css', array(), SSOAC_VERSION );
 	wp_print_styles( 'ssoac-logout' );
@@ -270,9 +282,9 @@ class SSOAC_Plugin {
 <body>
 	<div class="ssoac-logout">
 		<div class="ssoac-spinner" aria-hidden="true"></div>
-		<h1><?php esc_html_e( 'Logging out', 'sso-for-amazon-cognito' ); ?></h1>
-		<p><?php esc_html_e( 'One moment please, we are closing your session.', 'sso-for-amazon-cognito' ); ?></p>
-		<p><a href="<?php echo esc_url( $return_url ); ?>"><?php esc_html_e( 'Continue', 'sso-for-amazon-cognito' ); ?></a></p>
+		<h1><?php esc_html_e( 'Logging out', 'poolgate-sso-for-amazon-cognito' ); ?></h1>
+		<p><?php esc_html_e( 'One moment please, we are closing your session.', 'poolgate-sso-for-amazon-cognito' ); ?></p>
+		<p><a href="<?php echo esc_url( $return_url ); ?>"><?php esc_html_e( 'Continue', 'poolgate-sso-for-amazon-cognito' ); ?></a></p>
 	</div>
 	<?php
 	wp_register_script( 'ssoac-logout', SSOAC_PLUGIN_URL . 'assets/js/logout.js', array(), SSOAC_VERSION, true );

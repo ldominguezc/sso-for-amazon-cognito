@@ -4,7 +4,7 @@
  *
  * Roles created from Cognito groups are kept, so users don't lose them.
  *
- * @package SSO_For_Amazon_Cognito
+ * @package Poolgate_SSO_For_Amazon_Cognito
  */
 
 if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
@@ -30,6 +30,8 @@ $ssoac_options = array(
 	'ssoac_alternative_text',
 	'ssoac_created_roles',
 	'ssoac_db_version',
+	'ssoac_allow_user_creation',
+	'ssoac_allowed_privileged_roles',
 );
 
 foreach ( $ssoac_options as $ssoac_option ) {
