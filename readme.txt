@@ -4,7 +4,7 @@ Tags: cognito, sso, oauth, openid connect, login
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.1.0
+Stable tag: 2.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,7 +20,7 @@ Poolgate adds a "Continue with Cognito" button to the WordPress login page. User
 * ID token checks: audience, issuer (when the user pool ID is set), token use and expiry.
 * Links existing WordPress users by verified email; optionally creates accounts for new Cognito users (off by default).
 * Each Cognito group becomes a WordPress role; missing roles can be created automatically.
-* Privileged roles (Administrator, Editor…) are never given from a group unless a site administrator allows it.
+* Privileged roles (Administrator, Editor, Author, Contributor…) are never given from a group unless a site administrator allows it.
 * Default role for users without groups.
 * Optional Cognito-only login page that hides the WordPress username and password form.
 * Logs the user out of the Hosted UI when they log out of WordPress.
@@ -62,13 +62,13 @@ Yes. If a user with the same email exists, it is linked to the Cognito user the 
 
 On every login the user's roles are synced with the roles whose slug matches their Cognito groups ("Premium Users" → `premium_users`). Users with no matching group get the default role.
 
-Privileged roles, meaning any role that can manage the site, users, plugins, themes or other people's content (Administrator, Editor and similar custom roles), are protected: a Cognito group never grants one, and a user who already has one keeps it. A site administrator can allow specific privileged roles in **Settings → Poolgate SSO** if they fully control who can join the matching Cognito group.
+Privileged roles, meaning any role that can write, publish or upload content, or manage the site, users, plugins or themes (Administrator, Editor, Author, Contributor and similar custom roles), are protected: a Cognito group never grants one, and a user who already has one keeps it. A site administrator can allow specific privileged roles in **Settings → Poolgate SSO** if they fully control who can join the matching Cognito group.
 
 To keep the roles of some users untouched, return `false` from the `ssoac_manage_user_roles` filter.
 
 = Does it create WordPress accounts? =
 
-Only if you turn on **Create accounts**. It is off by default, so only existing WordPress users (matched by verified email) can log in. Accounts are created with the core `wp_insert_user()` function and never get a privileged role.
+Only if you turn on **Create accounts**. It is off by default, so only existing WordPress users (matched by verified email) can log in. Accounts are created with the core `wp_insert_user()` function, only after the login passed every check (including the core `authenticate` filter used by security plugins), and never get a privileged role. They get a random password and cannot use password reset, so they can only log in through Amazon Cognito.
 
 = I locked myself out with "Cognito only". How do I get back in? =
 
@@ -87,7 +87,8 @@ No. It hides the form on `wp-login.php`; other ways to log in with a password (X
 * `ssoac_require_verified_email` (filter, default `true`).
 * `ssoac_allow_user_creation` (filter, default: the **Create accounts** setting).
 * `ssoac_allowed_privileged_roles` (filter): privileged roles that groups may grant.
-* `ssoac_authenticate` (filter): return a `WP_Error` to block a Cognito login.
+* `ssoac_authenticate` (filter): return a `WP_Error` to block a Cognito login. Runs before any account is created or changed; receives the existing user or `null`.
+* `ssoac_allow_password_reset` (filter): return `true` to let accounts created by the plugin reset their password.
 * `ssoac_manage_user_roles` (filter, default `true`).
 * `ssoac_user_roles` (filter): change the roles given to a user.
 * `ssoac_user_authenticated` (action): runs after a Cognito login, with the user, the attributes and the groups.
@@ -99,6 +100,12 @@ Version 2.0 copies your 1.x settings and user data the first time it runs. Deact
 
 == Changelog ==
 
+= 2.1.1 =
+* Security: a Cognito login now goes through the core `authenticate` filter, so security plugins (login lockouts, blocked users) apply to it.
+* Security: accounts are created only after every check passed; the `ssoac_authenticate` filter runs before anything is created or changed.
+* Security: accounts created by the plugin cannot use password reset (filter `ssoac_allow_password_reset`).
+* Security: roles that can write, publish or upload content (Author, Contributor…) are now privileged too and need a site administrator's permission.
+
 = 2.1.0 =
 * Renamed to Poolgate – SSO for Amazon Cognito (slug `poolgate-sso-for-amazon-cognito`). Settings are kept.
 * Security: Cognito groups can no longer grant privileged roles (Administrator, Editor…) unless a site administrator allows them; existing privileged roles are never removed.
@@ -108,7 +115,7 @@ Version 2.0 copies your 1.x settings and user data the first time it runs. Deact
 * New filters `ssoac_authenticate` and `ssoac_allowed_privileged_roles`.
 
 = 2.0.0 =
-* Renamed to Poolgate; new `ssoac_` prefix. Settings and user meta from 1.x are copied automatically.
+* Renamed to SSO for Amazon Cognito; new `ssoac_` prefix. Settings and user meta from 1.x are copied automatically.
 * Security: TLS certificates are verified on every request to Cognito.
 * Security: PKCE and a random, cookie-bound `state` on the login flow.
 * Security: ID token audience, issuer, token use and expiry are checked.
@@ -132,6 +139,9 @@ Version 2.0 copies your 1.x settings and user data the first time it runs. Deact
 * First version.
 
 == Upgrade Notice ==
+
+= 2.1.1 =
+Security hardening. Cognito groups no longer give the Author or Contributor role unless you allow it in Settings → Poolgate SSO.
 
 = 2.1.0 =
 New name and safer defaults. Creating accounts for new Cognito users is now off by default: turn on **Create accounts** if you need it.

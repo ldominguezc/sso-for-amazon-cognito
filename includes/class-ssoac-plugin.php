@@ -47,10 +47,36 @@ class SSOAC_Plugin {
 		add_action( 'login_enqueue_scripts', array( $this, 'enqueue_login_styles' ) );
 		add_filter( 'login_message', array( $this, 'render_cognito_only_login' ) );
 		add_action( 'login_form_logout', array( $this, 'intercept_logout' ), 1 );
+		add_filter( 'allow_password_reset', array( $this, 'block_password_reset' ), 10, 2 );
 
 		add_filter( 'plugin_action_links_' . plugin_basename( SSOAC_PLUGIN_FILE ), array( $this, 'add_settings_link' ) );
 
 		SSOAC_Settings::init();
+	}
+
+	/**
+	 * Disables password resets for accounts this plugin created.
+	 *
+	 * Those accounts have a random password nobody knows and log in only
+	 * through Amazon Cognito, so a reset would add a second way in that
+	 * skips Cognito (for example after the user was disabled there).
+	 *
+	 * @param bool $allow   Whether the reset is allowed.
+	 * @param int  $user_id User ID.
+	 * @return bool
+	 */
+	public function block_password_reset( $allow, $user_id ) {
+		if ( ! $allow || '1' !== get_user_meta( $user_id, 'ssoac_created', true ) ) {
+			return $allow;
+		}
+
+		/**
+		 * Whether accounts created by Poolgate may reset their WordPress password.
+		 *
+		 * @param bool $allow   Default false.
+		 * @param int  $user_id User ID.
+		 */
+		return (bool) apply_filters( 'ssoac_allow_password_reset', false, $user_id );
 	}
 
 	/**

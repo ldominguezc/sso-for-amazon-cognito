@@ -205,12 +205,60 @@ class SSOAC_Auth_Handler {
 
 		$groups = isset( $data['cognito:groups'] ) ? array_map( 'strval', (array) $data['cognito:groups'] ) : array();
 
-		$user = $this->get_or_create_user( $data, $email, $groups );
-		if ( is_wp_error( $user ) ) {
-			$this->fail( $user->get_error_message() );
+		$user = $this->find_user( $data, $email );
+
+		/**
+		 * Whether a WordPress account is created for Cognito users who don't have one.
+		 *
+		 * Off by default: a site administrator must enable "Create accounts" in
+		 * the settings. New accounts never get a privileged role.
+		 *
+		 * @param bool  $create Default: the "Create accounts" setting.
+		 * @param array $data   Cognito attributes.
+		 */
+		if ( ! $user && ! apply_filters( 'ssoac_allow_user_creation', (bool) get_option( 'ssoac_allow_user_creation', '0' ), $data ) ) {
+			$this->fail( __( 'There is no WordPress account for this user. Ask the site administrator for access.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
+		/**
+		 * Filters a Cognito login before anything is created or changed. Return a WP_Error to block it.
+		 *
+		 * Runs before a new account is created and before an existing user's
+		 * profile or roles are updated.
+		 *
+		 * @param WP_User|null|WP_Error $user   The existing user, or null if an account would be created.
+		 * @param array                 $data   Merged ID token claims and userInfo attributes.
+		 * @param array                 $groups Cognito groups.
+		 */
+		$check = apply_filters( 'ssoac_authenticate', $user ? $user : null, $data, $groups );
+		if ( is_wp_error( $check ) ) {
+			$this->fail( $check->get_error_message() );
+		}
+
+		$created = false;
+		if ( ! $user ) {
+			$user = $this->create_user( $data, $email );
+			if ( is_wp_error( $user ) ) {
+				$this->fail( $user->get_error_message() );
+			}
+			$created = true;
+		}
+
+		// Let WordPress and security plugins (lockouts, spam flags, 2FA gates) check the login.
+		$result = $this->run_core_authentication( $user );
+		if ( is_wp_error( $result ) ) {
+			if ( $created ) {
+				$this->delete_user( $user->ID );
+			}
+			$this->fail( $result->get_error_message() );
+		}
+
+		if ( ! $created ) {
+			$this->update_user_profile( $user->ID, $data );
+		}
+		$this->role_manager->assign_roles_from_groups( $user->ID, $groups );
 		$this->save_user_metadata( $user->ID, $data, $groups );
+		$user = get_user_by( 'id', $user->ID );
 
 		/**
 		 * Fires after a user has logged in through Amazon Cognito, before the auth cookie is set.
@@ -220,20 +268,6 @@ class SSOAC_Auth_Handler {
 		 * @param array   $groups Cognito groups.
 		 */
 		do_action( 'ssoac_user_authenticated', $user, $data, $groups );
-
-		/**
-		 * Filters the user before they are logged in. Return a WP_Error to block the login.
-		 *
-		 * Lets security plugins or site code apply their own rules to Cognito logins.
-		 *
-		 * @param WP_User|WP_Error $user   The user.
-		 * @param array            $data   Merged ID token claims and userInfo attributes.
-		 * @param array            $groups Cognito groups.
-		 */
-		$user = apply_filters( 'ssoac_authenticate', $user, $data, $groups );
-		if ( ! $user instanceof WP_User ) {
-			$this->fail( is_wp_error( $user ) ? $user->get_error_message() : __( 'Login blocked.', 'poolgate-sso-for-amazon-cognito' ) );
-		}
 
 		wp_set_current_user( $user->ID );
 		wp_set_auth_cookie( $user->ID, true );
@@ -262,16 +296,13 @@ class SSOAC_Auth_Handler {
 	}
 
 	/**
-	 * Finds the WordPress user (by Cognito sub, then by email) or creates one.
+	 * Finds the WordPress user by Cognito sub, then by email.
 	 *
-	 * @param array  $data   Cognito attributes.
-	 * @param string $email  Verified email.
-	 * @param array  $groups Cognito groups.
-	 * @return WP_User|WP_Error
+	 * @param array  $data  Cognito attributes.
+	 * @param string $email Verified email.
+	 * @return WP_User|false
 	 */
-	private function get_or_create_user( $data, $email, $groups ) {
-		$user = false;
-
+	private function find_user( $data, $email ) {
 		if ( ! empty( $data['sub'] ) ) {
 			$found = get_users(
 				array(
@@ -280,32 +311,27 @@ class SSOAC_Auth_Handler {
 					'number'     => 1,
 				)
 			);
-			$user  = $found ? $found[0] : false;
+			if ( $found ) {
+				return $found[0];
+			}
 		}
 
-		if ( ! $user ) {
-			$user = get_user_by( 'email', $email );
-		}
+		return get_user_by( 'email', $email );
+	}
 
-		if ( $user ) {
-			$this->update_user_profile( $user->ID, $data );
-			$this->role_manager->assign_roles_from_groups( $user->ID, $groups );
-			return $user;
-		}
-
-		/**
-		 * Whether a WordPress account is created for Cognito users who don't have one.
-		 *
-		 * Off by default: a site administrator must enable "Create accounts" in
-		 * the settings. New accounts never get a privileged role.
-		 *
-		 * @param bool  $create Default: the "Create accounts" setting.
-		 * @param array $data   Cognito attributes.
-		 */
-		if ( ! apply_filters( 'ssoac_allow_user_creation', (bool) get_option( 'ssoac_allow_user_creation', '0' ), $data ) ) {
-			return new WP_Error( 'ssoac_no_account', __( 'There is no WordPress account for this user. Ask the site administrator for access.', 'poolgate-sso-for-amazon-cognito' ) );
-		}
-
+	/**
+	 * Creates an account with core wp_insert_user() and no role.
+	 *
+	 * The role manager gives the role afterwards; it never gives a privileged one.
+	 * The random password is never shown, and password resets are disabled for
+	 * these accounts (see SSOAC_Plugin::block_password_reset()), so they can
+	 * only log in through Amazon Cognito.
+	 *
+	 * @param array  $data  Cognito attributes.
+	 * @param string $email Verified email.
+	 * @return WP_User|WP_Error
+	 */
+	private function create_user( $data, $email ) {
 		$username = $this->generate_username( $email, $data );
 		$userdata = array_filter(
 			array(
@@ -321,7 +347,6 @@ class SSOAC_Auth_Handler {
 				return '' !== $value;
 			}
 		);
-		// No role yet: the role manager assigns it from the Cognito groups.
 		$userdata['role'] = '';
 
 		$user_id = wp_insert_user( $userdata );
@@ -329,9 +354,49 @@ class SSOAC_Auth_Handler {
 			return $user_id;
 		}
 
-		$this->role_manager->assign_roles_from_groups( $user_id, $groups );
+		update_user_meta( $user_id, 'ssoac_created', '1' );
 
 		return get_user_by( 'id', $user_id );
+	}
+
+	/**
+	 * Runs the core "authenticate" filter for a user Cognito already authenticated.
+	 *
+	 * Core and security plugins hook this filter (lockouts, spam flags, blocked
+	 * users). The password is empty because Cognito verified the user; core's
+	 * own password check returns the user unchanged when it is passed a WP_User.
+	 *
+	 * @param WP_User $user The user.
+	 * @return WP_User|WP_Error
+	 */
+	private function run_core_authentication( $user ) {
+		/** This filter is documented in wp-includes/pluggable.php */
+		$result = apply_filters( 'authenticate', $user, $user->user_login, '' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook.
+
+		if ( ! $result instanceof WP_User ) {
+			$error = is_wp_error( $result ) ? $result : new WP_Error( 'ssoac_login_blocked', __( 'Login blocked.', 'poolgate-sso-for-amazon-cognito' ) );
+			/** This action is documented in wp-includes/pluggable.php */
+			do_action( 'wp_login_failed', $user->user_login, $error ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook.
+			return $error;
+		}
+
+		if ( (int) $result->ID !== (int) $user->ID ) {
+			return new WP_Error( 'ssoac_login_blocked', __( 'Login blocked.', 'poolgate-sso-for-amazon-cognito' ) );
+		}
+
+		return $result;
+	}
+
+	/**
+	 * Deletes an account this login just created, when the login was blocked.
+	 *
+	 * @param int $user_id User ID.
+	 */
+	private function delete_user( $user_id ) {
+		if ( ! function_exists( 'wp_delete_user' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/user.php';
+		}
+		wp_delete_user( $user_id );
 	}
 
 	/**
