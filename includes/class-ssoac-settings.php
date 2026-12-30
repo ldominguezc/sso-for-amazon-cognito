@@ -428,7 +428,7 @@ class SSOAC_Settings {
 
 				<h2><?php esc_html_e( 'Users and roles', 'poolgate-sso-for-amazon-cognito' ); ?></h2>
 				<p><?php esc_html_e( 'On every login the user’s roles are synced with the WordPress roles whose slug matches their Cognito groups (for example "Premium Users" → premium_users). Users with no matching group get the default role.', 'poolgate-sso-for-amazon-cognito' ); ?></p>
-				<p><?php esc_html_e( 'Privileged roles (any role that can write, publish or upload content, or manage the site, users, plugins or themes, such as Administrator, Editor, Author or Contributor) are never given from a Cognito group, and are never removed from a user who already has them, unless you allow that role below.', 'poolgate-sso-for-amazon-cognito' ); ?></p>
+				<p><?php esc_html_e( 'Privileged roles (any role that can do more than read, such as Administrator, Editor, Author, Contributor or roles from other plugins like Shop manager) are never given from a Cognito group, and are never removed from a user who already has them, unless you allow that role below.', 'poolgate-sso-for-amazon-cognito' ); ?></p>
 				<table class="form-table" role="presentation">
 					<?php
 					self::checkbox_row( 'ssoac_allow_user_creation', __( 'Create accounts', 'poolgate-sso-for-amazon-cognito' ), __( 'Create a WordPress account the first time a Cognito user without one logs in. When off, only existing WordPress users (matched by verified email) can log in.', 'poolgate-sso-for-amazon-cognito' ) );

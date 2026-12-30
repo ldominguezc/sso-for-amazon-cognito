@@ -206,6 +206,9 @@ class SSOAC_Auth_Handler {
 		$groups = isset( $data['cognito:groups'] ) ? array_map( 'strval', (array) $data['cognito:groups'] ) : array();
 
 		$user = $this->find_user( $data, $email );
+		if ( is_wp_error( $user ) ) {
+			$this->fail( $user->get_error_message() );
+		}
 
 		/**
 		 * Whether a WordPress account is created for Cognito users who don't have one.
@@ -298,25 +301,57 @@ class SSOAC_Auth_Handler {
 	/**
 	 * Finds the WordPress user by Cognito sub, then by email.
 	 *
+	 * The email match only links accounts that are not linked yet (or are
+	 * linked to this same sub). An account linked to another Cognito user is
+	 * never selected, so an email address reassigned in Cognito can't give its
+	 * new holder access to the old account.
+	 *
 	 * @param array  $data  Cognito attributes.
 	 * @param string $email Verified email.
-	 * @return WP_User|false
+	 * @return WP_User|false|WP_Error False when there is no account.
 	 */
 	private function find_user( $data, $email ) {
-		if ( ! empty( $data['sub'] ) ) {
-			$found = get_users(
-				array(
-					'meta_key'   => 'ssoac_sub', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
-					'meta_value' => sanitize_text_field( $data['sub'] ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
-					'number'     => 1,
-				)
-			);
-			if ( $found ) {
-				return $found[0];
-			}
+		$sub = isset( $data['sub'] ) && is_scalar( $data['sub'] ) ? sanitize_text_field( (string) $data['sub'] ) : '';
+		if ( '' === $sub ) {
+			return new WP_Error( 'ssoac_no_sub', __( 'Amazon Cognito did not return a user identifier.', 'poolgate-sso-for-amazon-cognito' ) );
 		}
 
-		return get_user_by( 'email', $email );
+		$found = get_users(
+			array(
+				'meta_key'   => 'ssoac_sub', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value' => $sub, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+				'number'     => 2,
+			)
+		);
+		if ( count( $found ) > 1 ) {
+			return new WP_Error( 'ssoac_sub_conflict', __( 'More than one WordPress account is linked to this Amazon Cognito user. Ask the site administrator.', 'poolgate-sso-for-amazon-cognito' ) );
+		}
+		if ( $found ) {
+			return $found[0];
+		}
+
+		$user = get_user_by( 'email', $email );
+		if ( ! $user ) {
+			return false;
+		}
+
+		$linked = (string) get_user_meta( $user->ID, 'ssoac_sub', true );
+		if ( '' !== $linked && ! hash_equals( $linked, $sub ) ) {
+			return new WP_Error( 'ssoac_sub_mismatch', __( 'This email address belongs to a WordPress account linked to a different Amazon Cognito user. Ask the site administrator.', 'poolgate-sso-for-amazon-cognito' ) );
+		}
+
+		/**
+		 * Whether an existing, not yet linked WordPress account is linked by its verified email.
+		 *
+		 * @param bool    $link Default true.
+		 * @param WP_User $user The account with that email.
+		 * @param array   $data Cognito attributes.
+		 */
+		if ( ! apply_filters( 'ssoac_link_by_email', true, $user, $data ) ) {
+			return new WP_Error( 'ssoac_no_link', __( 'There is no WordPress account for this user. Ask the site administrator for access.', 'poolgate-sso-for-amazon-cognito' ) );
+		}
+
+		return $user;
 	}
 
 	/**

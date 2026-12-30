@@ -6,7 +6,7 @@ A WordPress plugin to log in with an **Amazon Cognito** user pool (Hosted UI, OA
 - ID token checks: audience, issuer, token use, expiry
 - Links existing users by **verified** email; optionally creates accounts (off by default)
 - Cognito group → WordPress role, with optional automatic role creation
-- Privileged roles (Administrator, Editor, Author, Contributor…) are never granted from a group unless an admin allows it
+- Privileged roles (any role that can do more than read) are never granted from a group unless an admin allows it
 - Optional **Cognito-only** login page, with an emergency switch
 - Logs the user out of the Hosted UI too
 - Translation ready, no dependencies, PHP 7.4+, WordPress 5.8+
@@ -47,7 +47,7 @@ On every login the user's roles are synced with the WordPress roles whose slug m
 | `Premium Users` | `premium_users` (created with Subscriber capabilities if missing) |
 | *(none)* | the default role from the settings |
 
-**Privileged roles** (any role that can write, publish or upload content, or manage the site, users, plugins or themes, such as `administrator`, `editor`, `author` or `contributor`) are protected: a group never grants one and a user who already has one keeps it, unless you allow that role in **Settings → Poolgate SSO**.
+**Privileged roles** (any role with a capability beyond `read`, such as `administrator`, `editor`, `author`, `contributor` or plugin roles like `shop_manager`) are protected: a group never grants one and a user who already has one keeps it, unless you allow that role in **Settings → Poolgate SSO**.
 
 New Cognito users only get a WordPress account if you turn on **Create accounts** (off by default).
 
@@ -67,6 +67,8 @@ define( 'SSOAC_SHOW_WP_LOGIN', true );
 | `ssoac_allow_user_creation` | filter | Default: the **Create accounts** setting. |
 | `ssoac_allowed_privileged_roles` | filter | Privileged roles that groups may grant. |
 | `ssoac_authenticate` | filter | Return a `WP_Error` to block a Cognito login. Runs before any account is created or changed; receives the user or `null`. |
+| `ssoac_link_by_email` | filter | Return `false` to stop linking existing, unlinked accounts by verified email. |
+| `ssoac_safe_capabilities` | filter | Capabilities a role may have and still be given from a group (default `read`, `level_0`). |
 | `ssoac_allow_password_reset` | filter | Return `true` to let accounts created by the plugin reset their password. |
 | `ssoac_manage_user_roles` | filter | Return `false` to leave a user's roles alone. |
 | `ssoac_user_roles` | filter | Change the roles given to a user. |
@@ -82,6 +84,8 @@ add_filter( 'ssoac_manage_user_roles', function ( $manage, $user_id ) {
 ```
 
 ## User meta
+
+Users are matched by their Cognito `sub` (saved as `ssoac_sub` on the first login). An existing account that isn't linked yet is linked by verified email; an account linked to another Cognito user is never matched by email. To unlink an account, run `wp user meta delete <user-id> ssoac_sub`.
 
 Cognito attributes are saved as `ssoac_<attribute>` (for example `ssoac_sub`, `ssoac_email_verified`, `ssoac_phone_number`), plus `ssoac_groups`, `ssoac_authenticated`, `ssoac_last_sync` and `ssoac_created` (accounts the plugin created).
 

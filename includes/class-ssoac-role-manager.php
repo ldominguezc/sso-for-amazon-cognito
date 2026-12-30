@@ -22,50 +22,33 @@ class SSOAC_Role_Manager {
 	const CORE_ROLES = array( 'administrator', 'editor', 'author', 'contributor', 'subscriber' );
 
 	/**
-	 * Capabilities that make a role "privileged".
+	 * Capabilities a role may have and still be given from a Cognito group.
 	 *
-	 * Roles with any of these are never given from a Cognito group unless a
-	 * site administrator allows that role in the settings.
+	 * Everything else makes a role "privileged": Administrator, Editor, Author,
+	 * Contributor, and roles from other plugins with their own capabilities
+	 * (for example manage_woocommerce). Privileged roles are never given from a
+	 * Cognito group unless a site administrator allows that role in the settings.
 	 *
 	 * @var string[]
 	 */
-	const PRIVILEGED_CAPS = array(
-		'manage_options',
-		'manage_network',
-		'promote_users',
-		'create_users',
-		'edit_users',
-		'delete_users',
-		'list_users',
-		'install_plugins',
-		'activate_plugins',
-		'edit_plugins',
-		'delete_plugins',
-		'update_plugins',
-		'install_themes',
-		'switch_themes',
-		'edit_themes',
-		'edit_theme_options',
-		'update_core',
-		'unfiltered_html',
-		'unfiltered_upload',
-		'import',
-		'export',
-		'edit_posts',
-		'edit_pages',
-		'publish_posts',
-		'edit_published_posts',
-		'delete_posts',
-		'delete_published_posts',
-		'upload_files',
-		'edit_others_posts',
-		'edit_others_pages',
-		'publish_pages',
-		'moderate_comments',
-	);
+	const SAFE_CAPS = array( 'read', 'level_0' );
 
 	/**
-	 * Whether a role has at least one privileged capability.
+	 * Capabilities that don't make a role privileged.
+	 *
+	 * @return string[]
+	 */
+	public function get_safe_capabilities() {
+		/**
+		 * Filters the capabilities a role may have and still be given from a Cognito group.
+		 *
+		 * @param string[] $caps Default: read, level_0 (what Subscriber has).
+		 */
+		return (array) apply_filters( 'ssoac_safe_capabilities', self::SAFE_CAPS );
+	}
+
+	/**
+	 * Whether a role grants any capability beyond the safe ones.
 	 *
 	 * @param string $role_slug Role slug.
 	 * @return bool
@@ -75,8 +58,9 @@ class SSOAC_Role_Manager {
 		if ( ! $role ) {
 			return false;
 		}
-		foreach ( self::PRIVILEGED_CAPS as $cap ) {
-			if ( ! empty( $role->capabilities[ $cap ] ) ) {
+		$safe = $this->get_safe_capabilities();
+		foreach ( (array) $role->capabilities as $cap => $granted ) {
+			if ( $granted && ! in_array( $cap, $safe, true ) ) {
 				return true;
 			}
 		}
@@ -117,7 +101,7 @@ class SSOAC_Role_Manager {
 	 * are created, with the capabilities of Subscriber, when automatic role
 	 * creation is enabled. Users without a matching group get the default role.
 	 *
-	 * Privileged roles (see PRIVILEGED_CAPS) are left alone: a group never
+	 * Privileged roles (see SAFE_CAPS) are left alone: a group never
 	 * grants one, and a privileged role the user already has is never removed,
 	 * unless a site administrator allowed that role in the settings.
 	 *
