@@ -431,7 +431,7 @@ class SSOAC_Settings {
 				<p><?php esc_html_e( 'Privileged roles (any role that can do more than read, such as Administrator, Editor, Author, Contributor or roles from other plugins like Shop manager) are never given from a Cognito group, and are never removed from a user who already has them, unless you allow that role below.', 'poolgate-sso-for-amazon-cognito' ); ?></p>
 				<table class="form-table" role="presentation">
 					<?php
-					self::checkbox_row( 'ssoac_allow_user_creation', __( 'Create accounts', 'poolgate-sso-for-amazon-cognito' ), __( 'Create a WordPress account the first time a Cognito user without one logs in. When off, only existing WordPress users (matched by verified email) can log in.', 'poolgate-sso-for-amazon-cognito' ) );
+					self::checkbox_row( 'ssoac_allow_user_creation', __( 'Create accounts', 'poolgate-sso-for-amazon-cognito' ), __( 'Create a WordPress account the first time a Cognito user without one logs in. New accounts only get roles that can do no more than read. When off, only existing WordPress users (matched by verified email) can log in.', 'poolgate-sso-for-amazon-cognito' ) );
 					self::checkbox_row( 'ssoac_auto_create_roles', __( 'Create roles', 'poolgate-sso-for-amazon-cognito' ), __( 'Create a role (with Subscriber capabilities) for each Cognito group that has none', 'poolgate-sso-for-amazon-cognito' ), '1' );
 					?>
 					<tr>
@@ -470,7 +470,7 @@ class SSOAC_Settings {
 									<?php
 								}
 								?>
-								<p class="description"><?php esc_html_e( 'Only tick a role if you fully control who can join the Cognito group with that name. Anyone in that group will get the role.', 'poolgate-sso-for-amazon-cognito' ); ?></p>
+								<p class="description"><?php esc_html_e( 'Only for accounts created in WordPress, never for accounts this plugin created. Only tick a role if you fully control who can join the Cognito group with that name.', 'poolgate-sso-for-amazon-cognito' ); ?></p>
 							</fieldset>
 						</td>
 					</tr>

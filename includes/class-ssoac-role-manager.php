@@ -103,7 +103,9 @@ class SSOAC_Role_Manager {
 	 *
 	 * Privileged roles (see SAFE_CAPS) are left alone: a group never
 	 * grants one, and a privileged role the user already has is never removed,
-	 * unless a site administrator allowed that role in the settings.
+	 * unless a site administrator allowed that role in the settings. Accounts
+	 * created by this plugin never get a privileged role from a group, even an
+	 * allowed one.
 	 *
 	 * @param int      $user_id User ID.
 	 * @param string[] $groups  Cognito groups.
@@ -123,6 +125,12 @@ class SSOAC_Role_Manager {
 			return false;
 		}
 
+		// Accounts this plugin created never get a privileged role, even an allowed one.
+		$created = '1' === get_user_meta( $user_id, 'ssoac_created', true );
+		$can     = function ( $slug ) use ( $created ) {
+			return $created ? ! $this->is_privileged_role( $slug ) : $this->can_manage_role( $slug );
+		};
+
 		$roles = array();
 		foreach ( (array) $groups as $group ) {
 			$slug = $this->normalize_role_name( $group );
@@ -134,7 +142,7 @@ class SSOAC_Role_Manager {
 					continue;
 				}
 			}
-			if ( ! $this->can_manage_role( $slug ) ) {
+			if ( ! $can( $slug ) ) {
 				ssoac_log( sprintf( 'Ignored group "%s": role %s is privileged and not allowed.', $group, $slug ) );
 				continue;
 			}
@@ -157,12 +165,12 @@ class SSOAC_Role_Manager {
 		 * @param string[] $groups  Cognito groups.
 		 */
 		$roles = (array) apply_filters( 'ssoac_user_roles', array_unique( $roles ), $user_id, $groups );
-		$roles = array_values( array_filter( $roles, array( $this, 'can_manage_role' ) ) );
+		$roles = array_values( array_filter( $roles, $can ) );
 
 		$user = new WP_User( $user_id );
 
 		// Keep the roles the plugin is not allowed to manage (e.g. administrator set in WordPress).
-		$kept = array_diff( $user->roles, array_filter( $user->roles, array( $this, 'can_manage_role' ) ) );
+		$kept = array_diff( $user->roles, array_filter( $user->roles, $can ) );
 
 		// A user who keeps a privileged role doesn't need the default role on top of it.
 		if ( ! $from_groups && $kept ) {

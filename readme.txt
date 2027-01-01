@@ -4,7 +4,7 @@ Tags: cognito, sso, oauth, openid connect, login
 Requires at least: 5.8
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.1.2
+Stable tag: 2.1.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -62,13 +62,13 @@ Yes. If a user with the same email exists, it is linked to the Cognito user the 
 
 On every login the user's roles are synced with the roles whose slug matches their Cognito groups ("Premium Users" → `premium_users`). Users with no matching group get the default role.
 
-Privileged roles, meaning any role with a capability beyond reading (Administrator, Editor, Author, Contributor, and roles from other plugins such as Shop manager), are protected: a Cognito group never grants one, and a user who already has one keeps it. A site administrator can allow specific privileged roles in **Settings → Poolgate SSO** if they fully control who can join the matching Cognito group.
+Privileged roles, meaning any role with a capability beyond reading (Administrator, Editor, Author, Contributor, and roles from other plugins such as Shop manager), are protected: a Cognito group never grants one, and a user who already has one keeps it. A site administrator can allow specific privileged roles in **Settings → Poolgate SSO** if they fully control who can join the matching Cognito group. That only applies to accounts created in WordPress: accounts the plugin created never get a privileged role from a group.
 
 To keep the roles of some users untouched, return `false` from the `ssoac_manage_user_roles` filter.
 
 = Does it create WordPress accounts? =
 
-Only if you turn on **Create accounts**. It is off by default, so only existing WordPress users (matched by verified email) can log in. Accounts are created with the core `wp_insert_user()` function, only after the login passed every check (including the core `authenticate` filter used by security plugins), and never get a privileged role. They get a random password and cannot use password reset, so they can only log in through Amazon Cognito.
+Only if you turn on **Create accounts**. It is off by default, so only existing WordPress users (matched by verified email) can log in. Accounts are created with the core `wp_insert_user()` function, only after the login passed every check (including the core `authenticate` filter used by security plugins), and never get a privileged role, even one the administrator allowed for groups. They get a random password and cannot use password reset, so they can only log in through Amazon Cognito.
 
 = How are Cognito users matched to WordPress accounts? =
 
@@ -105,6 +105,9 @@ No. It hides the form on `wp-login.php`; other ways to log in with a password (X
 Version 2.0 copies your 1.x settings and user data the first time it runs. Deactivate the old plugin before activating this one. The callback URL changed from `?cognito_auth=callback` to `?ssoac=callback`: add the new URL (shown in the settings page) to your app client's allowed callback URLs.
 
 == Changelog ==
+
+= 2.1.3 =
+* Security: accounts created by the plugin never get a privileged role from a Cognito group, even one a site administrator allowed. Allowed privileged roles only apply to accounts created in WordPress.
 
 = 2.1.2 =
 * Security: an account already linked to a Cognito user is never matched by email for a different Cognito user.
@@ -150,6 +153,9 @@ Version 2.0 copies your 1.x settings and user data the first time it runs. Deact
 * First version.
 
 == Upgrade Notice ==
+
+= 2.1.3 =
+Security hardening. Accounts created by the plugin only get roles that can do no more than read.
 
 = 2.1.2 =
 Security hardening. Cognito groups only give roles that can do more than read if you allow them in Settings → Poolgate SSO.

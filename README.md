@@ -47,7 +47,7 @@ On every login the user's roles are synced with the WordPress roles whose slug m
 | `Premium Users` | `premium_users` (created with Subscriber capabilities if missing) |
 | *(none)* | the default role from the settings |
 
-**Privileged roles** (any role with a capability beyond `read`, such as `administrator`, `editor`, `author`, `contributor` or plugin roles like `shop_manager`) are protected: a group never grants one and a user who already has one keeps it, unless you allow that role in **Settings → Poolgate SSO**.
+**Privileged roles** (any role with a capability beyond `read`, such as `administrator`, `editor`, `author`, `contributor` or plugin roles like `shop_manager`) are protected: a group never grants one and a user who already has one keeps it, unless you allow that role in **Settings → Poolgate SSO**. Allowed privileged roles only apply to accounts created in WordPress: accounts the plugin created never get one from a group.
 
 New Cognito users only get a WordPress account if you turn on **Create accounts** (off by default).
 
